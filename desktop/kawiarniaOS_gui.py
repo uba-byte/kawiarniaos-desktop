@@ -437,6 +437,117 @@ class KawiarniaOSApp:
         platno.ustaw_aktywny = ustaw_aktywny
         return platno
 
+    # ------------------------------------------------------------------
+    # Wlasne, stylowane okienka dialogowe (zamiennik tkinter.messagebox /
+    # simpledialog). Natywne dialogi Tk sa rysowane przez system operacyjny
+    # (szary/bialy, bez zaokraglen) i wizualnie "wypadaly" z reszty ciemnego,
+    # zaokraglonego interfejsu KawiarniaOS - a na nowszym Tcl/Tk (9.x, np. na
+    # Macu przez Homebrew) ich wewnetrzny kod stylowania na macOS potrafi sie
+    # nawet wywalic bledem. Te zamienniki uzywaja tych samych klockow co
+    # reszta apki (zrob_karte / pill), wiec wygladaja spojnie i dzialaja
+    # wszedzie identycznie. Sygnatury (nazwa, argumenty) sa zgodne z
+    # odpowiednikami z tkinter.messagebox / simpledialog, zeby podmiana w
+    # miejscach wywolania byla czysto mechaniczna.
+    def _dialog_modalny(self, tytul, zbuduj_tresc, min_szerokosc=360):
+        """Tworzy modalne okienko w stylu KawiarniaOS. `zbuduj_tresc(okno, wewn, wynik)`
+        wypelnia karte (wewn) wlasna trescia/przyciskami i zapisuje odpowiedz
+        w slowniku `wynik`, ktory ta metoda zwraca po zamknieciu okna."""
+        wynik = {}
+        okno = tk.Toplevel(self.root)
+        okno.withdraw()
+        okno.title(tytul)
+        okno.configure(bg=self.kolor_tla)
+        try:
+            okno.transient(self.root)
+        except Exception:
+            pass
+        okno.resizable(False, False)
+        okno.protocol("WM_DELETE_WINDOW", okno.destroy)
+        zewn, wewn = self.zrob_karte(okno, tytul)
+        zewn.configure(width=min_szerokosc)
+        zewn.pack(fill="both", expand=True, padx=18, pady=18)
+        zbuduj_tresc(okno, wewn, wynik)
+        okno.update_idletasks()
+        try:
+            px, py = self.root.winfo_rootx(), self.root.winfo_rooty()
+            pw, ph = self.root.winfo_width(), self.root.winfo_height()
+            w = max(okno.winfo_reqwidth(), min_szerokosc + 36)
+            h = okno.winfo_reqheight()
+            okno.geometry(f"{w}x{h}+{px + max(0, (pw - w) // 2)}+{py + max(0, (ph - h) // 3)}")
+        except Exception:
+            pass
+        okno.deiconify()
+        try:
+            okno.grab_set()
+        except Exception:
+            pass
+        okno.focus_force()
+        self.root.wait_window(okno)
+        return wynik
+
+    def _komunikat(self, tytul, tresc, kolor_przycisku):
+        def zbuduj(okno, wewn, wynik):
+            tk.Label(wewn, text=tresc, font=(self.czcionka_nazwa, 11), bg=self.karta_bg,
+                     fg=self.kolor_czcionki, justify="left", wraplength=320).pack(anchor="w", pady=(0, 18))
+            pasek = tk.Frame(wewn, bg=self.karta_bg)
+            pasek.pack(fill="x")
+            self.pill(pasek, text="OK", bg=kolor_przycisku, command=okno.destroy).pack(side="right")
+            okno.bind("<Return>", lambda e: okno.destroy())
+        self._dialog_modalny(tytul, zbuduj)
+        return True
+
+    def showerror(self, tytul, tresc, **_ign):
+        return self._komunikat(tytul, tresc, self.kolor_blad)
+
+    def showwarning(self, tytul, tresc, **_ign):
+        return self._komunikat(tytul, tresc, self.kolor_blad)
+
+    def showinfo(self, tytul, tresc, **_ign):
+        return self._komunikat(tytul, tresc, self.kolor_akcent)
+
+    def askyesno(self, tytul, tresc, **_ign):
+        def zbuduj(okno, wewn, wynik):
+            tk.Label(wewn, text=tresc, font=(self.czcionka_nazwa, 11), bg=self.karta_bg,
+                     fg=self.kolor_czcionki, justify="left", wraplength=320).pack(anchor="w", pady=(0, 18))
+            pasek = tk.Frame(wewn, bg=self.karta_bg)
+            pasek.pack(fill="x")
+
+            def odp(wartosc):
+                wynik["odp"] = wartosc
+                okno.destroy()
+
+            self.pill(pasek, text="Nie", outline=True, bg=self.kolor_blad, command=lambda: odp(False)).pack(side="right", padx=(8, 0))
+            self.pill(pasek, text="Tak", bg=self.kolor_akcent, command=lambda: odp(True)).pack(side="right")
+            okno.bind("<Return>", lambda e: odp(True))
+
+        wynik = self._dialog_modalny(tytul, zbuduj)
+        return bool(wynik.get("odp", False))
+
+    def askstring(self, tytul, prompt, show=None, parent=None, initialvalue="", **_ign):
+        def zbuduj(okno, wewn, wynik):
+            tk.Label(wewn, text=prompt, font=(self.czcionka_nazwa, 11), bg=self.karta_bg,
+                     fg=self.kolor_czcionki, justify="left", wraplength=320).pack(anchor="w", pady=(0, 10))
+            var = tk.StringVar(value=initialvalue or "")
+            pole = tk.Entry(wewn, textvariable=var, show=show or "", font=(self.czcionka_nazwa, 11),
+                             bg=self._rozjasnij_kolor(self.karta_bg, 10), fg=self.kolor_czcionki,
+                             insertbackground=self.kolor_czcionki, relief="flat", highlightthickness=1,
+                             highlightbackground=self.karta_border, highlightcolor=self.kolor_akcent)
+            pole.pack(fill="x", ipady=6, pady=(0, 18))
+            pole.focus_set()
+            pasek = tk.Frame(wewn, bg=self.karta_bg)
+            pasek.pack(fill="x")
+
+            def zatwierdz(event=None):
+                wynik["wartosc"] = var.get()
+                okno.destroy()
+
+            pole.bind("<Return>", zatwierdz)
+            self.pill(pasek, text="Anuluj", outline=True, bg=self.kolor_blad, command=okno.destroy).pack(side="right", padx=(8, 0))
+            self.pill(pasek, text="OK", bg=self.kolor_akcent, command=zatwierdz).pack(side="right")
+
+        wynik = self._dialog_modalny(tytul, zbuduj)
+        return wynik.get("wartosc")
+
     def _sciezka_wskaznika_folderu(self):
         """Stała lokalizacja (niezależna od wybranego folderu zapisu), w której
         program zapisuje INFORMACJĘ o tym, jaki folder zapisu wybrał użytkownik.
@@ -478,7 +589,7 @@ class KawiarniaOSApp:
         ale można od razu wskazać inny folder (np. Dropbox/iCloud jako kopia zapasowa)."""
         domyslny = self._katalog_danych()
         try:
-            wlasny = messagebox.askyesno(
+            wlasny = self.askyesno(
                 "Folder zapisu plików",
                 "Witaj w KawiarniaOS!\n\n"
                 f"Domyślnie pliki programu (Excel, ustawienia) będą zapisywane w:\n{domyslny}\n\n"
@@ -494,7 +605,7 @@ class KawiarniaOSApp:
                 self._zapisz_wskaznik_folderu(wybrany)
         # Pytanie o folder obecności
         try:
-            wlasny_obc = messagebox.askyesno(
+            wlasny_obc = self.askyesno(
                 "Folder pliku Obecności",
                 "Czy plik Obecności (lista godzin pracy) ma być zapisywany w INNYM folderze niż pliki rozliczeń?\n\n"
                 "(np. współdzielony folder na dysku sieciowym lub inny komputer)",
@@ -750,7 +861,7 @@ class KawiarniaOSApp:
                 if firma is not None:
                     # Serwer odpowiedzial - to realna odmowa (plan nie-Ultra,
                     # konto wylaczone...), NIE problem z siecia - bez tolerancji.
-                    messagebox.showerror(
+                    self.showerror(
                         "Aktywacja KOS",
                         f"Firma „{firma.get('nazwa') or '—'}” ma plan „{firma.get('plan') or '—'}”.\n"
                         "Program wymaga planu Ultra w KOS. Skontaktuj się z administratorem KOS.",
@@ -777,17 +888,17 @@ class KawiarniaOSApp:
                 )
                 if szczegol:
                     tresc += f"\n\nSzczegóły techniczne: {szczegol}"
-                messagebox.showerror("Aktywacja", tresc)
+                self.showerror("Aktywacja", tresc)
                 return False
 
         # 2) Brak zapisanej / dzialajacej sesji - poproś o zalogowanie na konto KOS.
-        login = simpledialog.askstring("Aktywacja KawiarniaOS", "Login lub e-mail konta KOS:", parent=self.root)
+        login = self.askstring("Aktywacja KawiarniaOS", "Login lub e-mail konta KOS:", parent=self.root)
         if not login or not login.strip():
-            messagebox.showerror("Aktywacja", "Bez zalogowania do konta KOS program nie może działać.")
+            self.showerror("Aktywacja", "Bez zalogowania do konta KOS program nie może działać.")
             return False
-        haslo = simpledialog.askstring("Aktywacja KawiarniaOS", "Hasło konta KOS:", parent=self.root, show="*")
+        haslo = self.askstring("Aktywacja KawiarniaOS", "Hasło konta KOS:", parent=self.root, show="*")
         if not haslo:
-            messagebox.showerror("Aktywacja", "Bez hasła program nie może działać.")
+            self.showerror("Aktywacja", "Bez hasła program nie może działać.")
             return False
 
         email = self._kos_resolve_login_email(login.strip().lower())
@@ -796,25 +907,25 @@ class KawiarniaOSApp:
             tresc = "Nie znaleziono konta KOS dla podanego loginu/e-maila (albo brak internetu)."
             if szczegol:
                 tresc += f"\n\nSzczegóły techniczne: {szczegol}"
-            messagebox.showerror("Aktywacja", tresc)
+            self.showerror("Aktywacja", tresc)
             return False
 
         sesja = self._kos_zaloguj(email, haslo)
         if not sesja:
             szczegol = getattr(self, "_ostatni_blad_aktywacji", "")
             tresc = f"Nie udało się zalogować: {szczegol}" if szczegol else "Nieprawidłowy login lub hasło (albo brak internetu)."
-            messagebox.showerror("Aktywacja", tresc)
+            self.showerror("Aktywacja", tresc)
             return False
 
         firma = self._kos_pobierz_firme(sesja["access_token"], sesja["user_id"])
         if not firma:
-            messagebox.showerror("Aktywacja", "Zalogowano, ale nie udało się odczytać danych firmy z KOS (sprawdź internet).")
+            self.showerror("Aktywacja", "Zalogowano, ale nie udało się odczytać danych firmy z KOS (sprawdź internet).")
             return False
         if firma.get("status_konta") != "active":
-            messagebox.showerror("Aktywacja", "To konto KOS nie jest aktywne.")
+            self.showerror("Aktywacja", "To konto KOS nie jest aktywne.")
             return False
         if firma.get("plan") != "ultra":
-            messagebox.showerror(
+            self.showerror(
                 "Aktywacja KOS",
                 f"Firma „{firma.get('nazwa') or '—'}” ma plan „{firma.get('plan') or '—'}”.\n"
                 "Program wymaga planu Ultra w KOS. Skontaktuj się z administratorem KOS.",
@@ -836,7 +947,7 @@ class KawiarniaOSApp:
         """Usuwa zapisana sesje konta KOS. Program trzeba ponownie aktywowac
         (zalogowac) przy nastepnym uruchomieniu - przydatne przy zmianie
         firmy/konta na tym komputerze."""
-        if not messagebox.askyesno(
+        if not self.askyesno(
             "Wyloguj z KOS",
             "Program trzeba będzie ponownie aktywować (zalogować) przy następnym uruchomieniu. Kontynuować?",
         ):
@@ -852,7 +963,7 @@ class KawiarniaOSApp:
         self._zapisz_json_ustawien()
         if hasattr(self, "lbl_status_kos"):
             self.lbl_status_kos.config(text="Nie zalogowano.")
-        messagebox.showinfo("Wylogowano", "Uruchom program ponownie, aby zalogować się na inne konto KOS.")
+        self.showinfo("Wylogowano", "Uruchom program ponownie, aby zalogować się na inne konto KOS.")
 
     def _sprawdz_aktualizacje(self):
         """Sprawdza online, czy jest nowsza wersja programu (nie blokuje pracy -
@@ -884,7 +995,7 @@ class KawiarniaOSApp:
                     tresc = f"Dostępna jest nowsza wersja programu: {najnowsza.get('wersja')} (masz {APP_WERSJA}).\n\n{opis}"
                     if url:
                         tresc += f"\n\nPobierz tutaj:\n{url}"
-                    self.root.after(0, lambda: messagebox.showinfo("Nowa wersja KawiarniaOS", tresc))
+                    self.root.after(0, lambda: self.showinfo("Nowa wersja KawiarniaOS", tresc))
             except Exception as e:
                 self.root.after(0, lambda: self._log_siec(f"sprawdz_aktualizacje: {type(e).__name__}: {e}"))
         threading.Thread(target=_w_tle, daemon=True).start()
@@ -938,7 +1049,7 @@ class KawiarniaOSApp:
                 self.root.after(0, lambda: self._log_siec(f"aktualizacja_windows (pobieranie): {type(e).__name__}: {e}"))
 
         def _zapytaj(numer_zdalny):
-            if not messagebox.askyesno(
+            if not self.askyesno(
                 "Aktualizacja KawiarniaOS",
                 f"Dostępna jest nowa wersja programu (build {numer_zdalny}, masz build {numer_lokalny}).\n\n"
                 "Pobrać i zainstalować teraz? Program się zamknie, a instalator otworzy się automatycznie - "
@@ -1036,7 +1147,7 @@ class KawiarniaOSApp:
             self.wysokosc_okna = wys
             self.root.geometry(f"{szer}x{wys}")
         except ValueError:
-            messagebox.showerror("Błąd", "Szerokość i wysokość okna muszą być liczbami!")
+            self.showerror("Błąd", "Szerokość i wysokość okna muszą być liczbami!")
             return
 
         self.root.title(self.nazwa_programu)
@@ -1044,7 +1155,7 @@ class KawiarniaOSApp:
 
         if not self._zapisz_json_ustawien():
             return
-        messagebox.showinfo("Zapisano", "Ustawienia zapisane!\nZmiany tekstów zostaną natychmiast odświeżone.")
+        self.showinfo("Zapisano", "Ustawienia zapisane!\nZmiany tekstów zostaną natychmiast odświeżone.")
         for widget in self.root.winfo_children(): widget.destroy()
         self.buduj_gui()
         self.odswiez_liste_pracownikow()
@@ -1070,7 +1181,7 @@ class KawiarniaOSApp:
                 json.dump(dane_do_zapisu, f, ensure_ascii=False, indent=4)
             return True
         except Exception as e:
-            messagebox.showerror("Błąd", f"Nie udało się zapisać ustawień:\n{e}")
+            self.showerror("Błąd", f"Nie udało się zapisać ustawień:\n{e}")
             return False
 
     def sprawdz_dostep(self, event):
@@ -1079,10 +1190,10 @@ class KawiarniaOSApp:
         # pozostale sa teraz otwarte, dane finansowe i tak zyja w KOS.
         idx_ustawien = self.notebook.index("end") - 1
         if wybrana == idx_ustawien and self.haslo_dostepu and not getattr(self, 'odblokowane', False):
-            podane = simpledialog.askstring("Blokada dostępu", "Podaj hasło administratora:", show='*')
+            podane = self.askstring("Blokada dostępu", "Podaj hasło administratora:", show='*')
             if podane == self.haslo_dostepu: self.odblokowane = True 
             else:
-                messagebox.showerror("Odmowa", "Nieprawidłowe hasło lub anulowano.")
+                self.showerror("Odmowa", "Nieprawidłowe hasło lub anulowano.")
                 self.notebook.select(0) 
 
     def _on_focus_in(self, event):
@@ -2045,15 +2156,15 @@ class KawiarniaOSApp:
         try:
             datetime.strptime(data_wpis, "%Y-%m-%d")
         except ValueError:
-            return messagebox.showwarning("Nieprawidłowa data", "Podaj datę w formacie RRRR-MM-DD.")
+            return self.showwarning("Nieprawidłowa data", "Podaj datę w formacie RRRR-MM-DD.")
 
         kwota = self.pobierz_float(self.kasa_kwota_var.get())
         if kwota <= 0:
-            return messagebox.showwarning("Nieprawidłowa kwota", "Kwota musi być większa od zera.")
+            return self.showwarning("Nieprawidłowa kwota", "Kwota musi być większa od zera.")
 
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
@@ -2080,7 +2191,7 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd zapisu", tresc)
+            return self.showerror("Błąd zapisu", tresc)
 
         self.kasa_kwota_var.set("0.0")
         self.kasa_opis_var.set("")
@@ -2090,11 +2201,11 @@ class KawiarniaOSApp:
     def _kos_usun_operacje_kasa(self, op_id):
         if not op_id:
             return
-        if not messagebox.askyesno("Usuń operację", "Czy na pewno usunąć tę operację kasową?"):
+        if not self.askyesno("Usuń operację", "Czy na pewno usunąć tę operację kasową?"):
             return
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\nSprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
             )
@@ -2109,7 +2220,7 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd usuwania", tresc)
+            return self.showerror("Błąd usuwania", tresc)
         self._toast("Usunięto operację", typ="sukces")
         self._kos_wczytaj_kasa()
 
@@ -2499,16 +2610,16 @@ class KawiarniaOSApp:
         plik = self.get_plik_obecnosci_rok(rok)
         if not os.path.exists(plik):
             self.utworz_plik_obecnosci(rok)
-            return messagebox.showinfo("Wygląd", "Utworzono nowy, kolorowy plik obecności.")
+            return self.showinfo("Wygląd", "Utworzono nowy, kolorowy plik obecności.")
         try:
             wb = openpyxl.load_workbook(plik)
             ws = wb.active
             self._style_obecnosci(ws, rok)
             wb.save(plik)
             wb.close()
-            messagebox.showinfo("Wygląd", "Odświeżono wygląd pliku obecności. Rozwinięty jest bieżący miesiąc.")
+            self.showinfo("Wygląd", "Odświeżono wygląd pliku obecności. Rozwinięty jest bieżący miesiąc.")
         except Exception as e:
-            messagebox.showerror("Błąd", str(e))
+            self.showerror("Błąd", str(e))
 
     def _pobierz_serwis_wg_dnia_kos(self, rok, miesiac, access_token):
         """Pomocnicze dla pokaz_podsumowanie_miesiaca_kos /
@@ -2554,16 +2665,16 @@ class KawiarniaOSApp:
         import calendar
         pracownik = (self.pods_pracownik_var.get() or "").strip()
         if not pracownik:
-            return messagebox.showerror("Błąd", "Wybierz pracownika.")
+            return self.showerror("Błąd", "Wybierz pracownika.")
         try:
             rok = int(self.pods_rok_var.get()); miesiac = int(self.pods_miesiac_var.get())
             if not (1 <= miesiac <= 12): raise ValueError
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy rok/miesiąc.")
+            return self.showerror("Błąd", "Nieprawidłowy rok/miesiąc.")
 
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
@@ -2580,7 +2691,7 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd wczytywania", tresc)
+            return self.showerror("Błąd wczytywania", tresc)
 
         serwis_wg_dnia = self._pobierz_serwis_wg_dnia_kos(rok, miesiac, access_token)
 
@@ -2632,11 +2743,11 @@ class KawiarniaOSApp:
             rok = int(self.pods_rok_var.get()); miesiac = int(self.pods_miesiac_var.get())
             if not (1 <= miesiac <= 12): raise ValueError
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy rok/miesiąc.")
+            return self.showerror("Błąd", "Nieprawidłowy rok/miesiąc.")
 
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
@@ -2653,7 +2764,7 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd wczytywania", tresc)
+            return self.showerror("Błąd wczytywania", tresc)
 
         serwis_wg_dnia = self._pobierz_serwis_wg_dnia_kos(rok, miesiac, access_token)
 
@@ -2718,11 +2829,11 @@ class KawiarniaOSApp:
             rok = int(self.pods_rok_var.get()); miesiac = int(self.pods_miesiac_var.get())
             if not (1 <= miesiac <= 12): raise ValueError
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy rok/miesiąc.")
+            return self.showerror("Błąd", "Nieprawidłowy rok/miesiąc.")
 
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
@@ -2734,7 +2845,7 @@ class KawiarniaOSApp:
         )
         if status_o != 200:
             szczegol = (dane_o.get("error") if isinstance(dane_o, dict) else "") or ""
-            return messagebox.showerror("Błąd", f"Nie udało się wczytać Obecności z KOS.\n\n{szczegol}")
+            return self.showerror("Błąd", f"Nie udało się wczytać Obecności z KOS.\n\n{szczegol}")
 
         status_r, dane_r = self._kos_http(
             "GET", f"{KOS_API_URL}/api/freyonator/dzien-rozliczenia?rok={rok}&miesiac={miesiac}",
@@ -2742,7 +2853,7 @@ class KawiarniaOSApp:
         )
         if status_r != 200:
             szczegol = (dane_r.get("error") if isinstance(dane_r, dict) else "") or ""
-            return messagebox.showerror("Błąd", f"Nie udało się wczytać Rozliczeń z KOS.\n\n{szczegol}")
+            return self.showerror("Błąd", f"Nie udało się wczytać Rozliczeń z KOS.\n\n{szczegol}")
 
         folder = filedialog.askdirectory(title="Wybierz folder do zapisu eksportu")
         if not folder:
@@ -2752,9 +2863,9 @@ class KawiarniaOSApp:
             plik_obc = self._eksportuj_obecnosci_xlsx(folder, rok, miesiac, dane_o.get("pracownicy") or [])
             plik_rozl = self._eksportuj_rozliczenie_xlsx(folder, rok, miesiac, dane_r.get("pracownicy") or [], dane_r.get("weryfikacje") or [])
         except Exception as e:
-            return messagebox.showerror("Błąd eksportu", str(e))
+            return self.showerror("Błąd eksportu", str(e))
 
-        messagebox.showinfo(
+        self.showinfo(
             "Eksport zakończony",
             f"Zapisano w folderze:\n{folder}\n\n• {os.path.basename(plik_obc)}\n• {os.path.basename(plik_rozl)}",
         )
@@ -2769,11 +2880,11 @@ class KawiarniaOSApp:
             rok = int(self.rok_var.get()); miesiac = int(self.miesiac_var.get())
             if not (1 <= miesiac <= 12): raise ValueError
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy rok/miesiąc.")
+            return self.showerror("Błąd", "Nieprawidłowy rok/miesiąc.")
 
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
@@ -2785,7 +2896,7 @@ class KawiarniaOSApp:
         )
         if status_r != 200:
             szczegol = (dane_r.get("error") if isinstance(dane_r, dict) else "") or ""
-            return messagebox.showerror("Błąd", f"Nie udało się wczytać Rozliczeń z KOS.\n\n{szczegol}")
+            return self.showerror("Błąd", f"Nie udało się wczytać Rozliczeń z KOS.\n\n{szczegol}")
 
         folder = filedialog.askdirectory(title="Wybierz folder do zapisu eksportu")
         if not folder:
@@ -2794,9 +2905,9 @@ class KawiarniaOSApp:
         try:
             plik_rozl = self._eksportuj_rozliczenie_xlsx(folder, rok, miesiac, dane_r.get("pracownicy") or [], dane_r.get("weryfikacje") or [])
         except Exception as e:
-            return messagebox.showerror("Błąd eksportu", str(e))
+            return self.showerror("Błąd eksportu", str(e))
 
-        messagebox.showinfo("Eksport zakończony", f"Zapisano:\n{plik_rozl}")
+        self.showinfo("Eksport zakończony", f"Zapisano:\n{plik_rozl}")
 
     def _eksportuj_obecnosci_xlsx(self, folder, rok, miesiac, wiersze):
         """Buduje plik Obecnosci w tym samym stylu co utworz_plik_obecnosci /
@@ -3013,11 +3124,11 @@ class KawiarniaOSApp:
         try:
             dz = int(self.obc_dzien_var.get())
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy dzień.")
+            return self.showerror("Błąd", "Nieprawidłowy dzień.")
 
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
@@ -3035,7 +3146,7 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd wczytywania", tresc)
+            return self.showerror("Błąd wczytywania", tresc)
 
         while self.wiersze_obecnosci: self.usun_wiersz_obecnosci()
         pracownicy = dane.get("pracownicy") if isinstance(dane, dict) else []
@@ -3068,14 +3179,14 @@ class KawiarniaOSApp:
         try:
             dz = int(self.obc_dzien_var.get())
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy dzień.")
+            return self.showerror("Błąd", "Nieprawidłowy dzień.")
 
         try:
             msc = int(self.obc_miesiac_var.get())
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy miesiąc.")
+            return self.showerror("Błąd", "Nieprawidłowy miesiąc.")
 
-        if not messagebox.askyesno(
+        if not self.askyesno(
             "Usuń dzień",
             f"Na pewno usunąć WSZYSTKIE zapisane obecności dla "
             f"{dz:02d}.{msc:02d}.{self.obc_rok_var.get()}?\n\n"
@@ -3085,7 +3196,7 @@ class KawiarniaOSApp:
 
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
@@ -3105,7 +3216,7 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd usuwania", tresc)
+            return self.showerror("Błąd usuwania", tresc)
 
         self.wyczysc_obecnosci()
         self._toast("Usunięto obecności dnia", typ="sukces")
@@ -3116,7 +3227,7 @@ class KawiarniaOSApp:
         zakladka "Obecnosci" juz NIE tworzy/modyfikuje zadnego pliku .xlsx."""
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
@@ -3125,7 +3236,7 @@ class KawiarniaOSApp:
         try:
             dz = int(self.obc_dzien_var.get())
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy dzień.")
+            return self.showerror("Błąd", "Nieprawidłowy dzień.")
 
         pracownicy = []
         for cb, sekcja_cb, od_e, do_e, lbl_g in self.wiersze_obecnosci:
@@ -3162,7 +3273,7 @@ class KawiarniaOSApp:
                 duplikaty.add(wpis["pracownik"])
             nazwy_widziane.add(klucz)
         if duplikaty:
-            return messagebox.showerror(
+            return self.showerror(
                 "Zduplikowany pracownik",
                 "Ta sama osoba jest wpisana w więcej niż jednym wierszu: "
                 + ", ".join(sorted(duplikaty))
@@ -3191,7 +3302,7 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd zapisu", tresc)
+            return self.showerror("Błąd zapisu", tresc)
 
         self._toast("Zapisano obecności dnia ✓", typ="sukces")
 
@@ -3277,7 +3388,7 @@ class KawiarniaOSApp:
             self.lbl_weryfikacja.config(text=msg, fg=self.kolor_blad)
 
     def dodaj_wiersz(self, domyslny_pracownik=None):
-        if len(self.wiersze_danych) >= self.max_wierszy: return messagebox.showwarning("Limit", "Limit wierszy osiągnięty.")
+        if len(self.wiersze_danych) >= self.max_wierszy: return self.showwarning("Limit", "Limit wierszy osiągnięty.")
         wid = len(self.wiersze_danych) + 1
         
         _wiersz_tlo = self.karta_bg if wid % 2 else self._rozjasnij_kolor(self.karta_bg, 3)
@@ -3372,13 +3483,13 @@ class KawiarniaOSApp:
     def podziel_serwis(self):
         suma = sum(map(self.pobierz_float, [self.calc_1_var.get(), self.calc_2_var.get(), self.calc_3_var.get()]))
         if suma <= 0:
-            return messagebox.showwarning("Kalkulator", "Wpisz kwotę do podziału (Raport 1/2/3).")
+            return self.showwarning("Kalkulator", "Wpisz kwotę do podziału (Raport 1/2/3).")
 
         wykluczeni = self.lista_wykluczonych_napiwki()
         godziny = [(n, s, g) for n, s, g in self.zbierz_godziny_obecnosci_dnia(self.rok_var.get(), self.miesiac_var.get(), self.dzien_var.get())
                    if n.lower() not in wykluczeni and str(s).strip().lower() != "admin"]
         if not godziny:
-            return messagebox.showerror("Kalkulator", "Brak wpisanych godzin w zakładce Obecności dla tego dnia.\nUzupełnij Obecności, żeby podzielić proporcjonalnie.")
+            return self.showerror("Kalkulator", "Brak wpisanych godzin w zakładce Obecności dla tego dnia.\nUzupełnij Obecności, żeby podzielić proporcjonalnie.")
 
         # Zasada ustalona z Jakubem (problem: poprzednio wszyscy - kuchnia,
         # bar i kelnerzy - byli wrzucani do jednej wspolnej puli godzinowej,
@@ -3407,7 +3518,7 @@ class KawiarniaOSApp:
         godziny_kelnerzy = [(n, s, g) for n, s, g in godziny if str(s).strip().lower() != "kuchnia"]
         suma_godzin = sum(g for _, _, g in godziny_kelnerzy)
         if suma_godzin <= 0:
-            return messagebox.showerror("Kalkulator", "Suma godzin kelnerów (bez kuchni) wynosi 0 — nie można podzielić proporcjonalnie 75% puli.")
+            return self.showerror("Kalkulator", "Suma godzin kelnerów (bez kuchni) wynosi 0 — nie można podzielić proporcjonalnie 75% puli.")
 
         kwoty = {n: round(pula_kelnerzy * (g / suma_godzin), 2) for n, s, g in godziny_kelnerzy}
 
@@ -3440,7 +3551,7 @@ class KawiarniaOSApp:
         podsumowanie = "\n".join(f"{n} ({s}): {g:.2f}h -> {kwoty[n]:.2f} zł" for n, s, g in sorted(godziny_kelnerzy, key=lambda x: -x[2]))
         niedopasowani = [n for n, s, g in godziny_kelnerzy if n.lower() not in dopasowani]
         info_extra = f"\n\nNie znaleziono w tabeli kelnerów wiersza dla: {', '.join(niedopasowani)} (ich udział nie został nigdzie wpisany)" if niedopasowani else ""
-        messagebox.showinfo(
+        self.showinfo(
             "Kalkulator",
             f"Kuchnia: {kuchnia_suma:.2f} zł (zawsze 25%, płasko)\n"
             f"Bar: 0.00 zł (wykluczony z podziału)\n"
@@ -3451,7 +3562,7 @@ class KawiarniaOSApp:
     def oblicz_napiwki_gotowka(self):
         pula = self.pobierz_float(self.gotowka_pula_var.get())
         if pula <= 0:
-            return messagebox.showwarning("Kalkulator gotówki", "Wpisz kwotę gotówki do podziału.")
+            return self.showwarning("Kalkulator gotówki", "Wpisz kwotę gotówki do podziału.")
 
         wykluczeni = self.lista_wykluczonych_napiwki()
         godziny = [(n, s, g) for n, s, g in self.zbierz_godziny_obecnosci_dnia(self.rok_var.get(), self.miesiac_var.get(), self.dzien_var.get())
@@ -3529,15 +3640,15 @@ class KawiarniaOSApp:
             msc_akt = int(self.miesiac_var.get())
             rok_akt = int(self.rok_var.get())
         except ValueError:
-            return messagebox.showerror("Błąd", "Nieprawidłowy rok/miesiąc w polach powyżej.")
+            return self.showerror("Błąd", "Nieprawidłowy rok/miesiąc w polach powyżej.")
         msc_nast, rok_nast = (1, rok_akt + 1) if msc_akt >= 12 else (msc_akt + 1, rok_akt)
         nazwa_msc = self.slownik_miesiecy.get(f"{msc_nast:02d}", "MAJ")
         plik = self.sciezka(self.format_nazwy_pliku.replace("{miesiac}", nazwa_msc))
         if os.path.exists(plik):
-            return messagebox.showinfo("Info", f"Plik na {nazwa_msc} {rok_nast} już istnieje:\n{plik}")
+            return self.showinfo("Info", f"Plik na {nazwa_msc} {rok_nast} już istnieje:\n{plik}")
         szablon = self.sciezka(self.szablon_plik)
         if not os.path.exists(szablon):
-            return messagebox.showerror("Błąd", "Brak szablonu.")
+            return self.showerror("Błąd", "Brak szablonu.")
         try:
             shutil.copy(szablon, plik)
             wb = openpyxl.load_workbook(plik)
@@ -3546,8 +3657,8 @@ class KawiarniaOSApp:
             wb.save(plik)
             wb.close()
         except Exception as e:
-            return messagebox.showerror("Błąd", str(e))
-        messagebox.showinfo("Gotowe", f"Utworzono plik na {nazwa_msc} {rok_nast}:\n{plik}")
+            return self.showerror("Błąd", str(e))
+        self.showinfo("Gotowe", f"Utworzono plik na {nazwa_msc} {rok_nast}:\n{plik}")
 
     def wczytaj_dzien(self):
         """Wczytuje rozliczenie dnia z bazy KOS (nie z lokalnego Excela - patrz
@@ -3556,7 +3667,7 @@ class KawiarniaOSApp:
         dz = int(self.dzien_var.get())
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
@@ -3573,7 +3684,7 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd", tresc)
+            return self.showerror("Błąd", tresc)
 
         self.wyczysc_formularz()
         # wyczysc_formularz() juz odtworzyl stale wiersze Kuchnia+Bar (zawsze
@@ -3619,7 +3730,7 @@ class KawiarniaOSApp:
         self.komentarz_txt.insert("1.0", str(wer.get("komentarz") or ""))
         self._odswiez_licznik_komentarza()
         self.weryfikuj_dane()
-        messagebox.showinfo("OK", "Załadowano z KOS.")
+        self.showinfo("OK", "Załadowano z KOS.")
 
     def zapisz_excel(self):
         """Zapisuje rozliczenie dnia bezposrednio do bazy KOS (nie do lokalnego
@@ -3629,12 +3740,12 @@ class KawiarniaOSApp:
         skopiowac z dysku. Obecnosci i Podsumowanie Miesiac na razie zostaja
         przy Excelu (kolejne fazy)."""
         osoba = self.osoba_var.get().strip()
-        if not osoba or osoba == "Wybierz/Wpisz...": return messagebox.showwarning("Wymagane pole", "Wybierz rozliczającego!")
+        if not osoba or osoba == "Wybierz/Wpisz...": return self.showwarning("Wymagane pole", "Wybierz rozliczającego!")
         dz = int(self.dzien_var.get())
 
         komentarz = self.komentarz_txt.get("1.0", tk.END).strip()
         if len(komentarz) < MIN_DLUGOSC_KOMENTARZA:
-            return messagebox.showwarning(
+            return self.showwarning(
                 "Komentarz zbyt krótki",
                 f"Komentarz / raport zmianowy musi mieć minimum {MIN_DLUGOSC_KOMENTARZA} znaków "
                 f"(obecnie: {len(komentarz)}).\nOpisz dokładniej przebieg dnia - zapisuje się razem z dniem w KOS.",
@@ -3642,7 +3753,7 @@ class KawiarniaOSApp:
 
         access_token = self._kos_access_token_swiezy()
         if not access_token:
-            return messagebox.showerror(
+            return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
@@ -3714,19 +3825,19 @@ class KawiarniaOSApp:
                 tresc += "\n\nBrak połączenia z internetem."
             elif szczegol:
                 tresc += f"\n\n{szczegol}"
-            return messagebox.showerror("Błąd zapisu", tresc)
+            return self.showerror("Błąd zapisu", tresc)
 
         self._toast("Zapisano w KOS ✓", typ="sukces")
 
     def wyslij_raport_email(self):
         osoba = self.osoba_var.get().strip()
-        if not osoba or osoba == "Wybierz/Wpisz...": return messagebox.showwarning("Wymagane pole", "Wybierz rozliczającego!")
+        if not osoba or osoba == "Wybierz/Wpisz...": return self.showwarning("Wymagane pole", "Wybierz rozliczającego!")
         dz, msc, rok = self.dzien_var.get(), self.miesiac_var.get(), self.rok_var.get()
         nazwa_msc = self.slownik_miesiecy.get(msc, msc).capitalize()
         temat = f"{self.nazwa_programu} — Raport dnia {dz}.{msc}.{rok}"
         komentarz = self.komentarz_txt.get("1.0", tk.END).strip()
         if len(komentarz) < MIN_DLUGOSC_KOMENTARZA:
-            return messagebox.showwarning("Komentarz zbyt krótki", f"Komentarz / raport zmianowy musi mieć minimum {MIN_DLUGOSC_KOMENTARZA} znaków (obecnie: {len(komentarz)}).\nOpisz dokładniej przebieg dnia.")
+            return self.showwarning("Komentarz zbyt krótki", f"Komentarz / raport zmianowy musi mieć minimum {MIN_DLUGOSC_KOMENTARZA} znaków (obecnie: {len(komentarz)}).\nOpisz dokładniej przebieg dnia.")
 
         kreska = "━" * 32
 
@@ -3777,7 +3888,7 @@ class KawiarniaOSApp:
         )
         try:
             webbrowser.open(f"https://mail.google.com/mail/?view=cm&fs=1&to={self.adresy_email.strip()}&su={urllib.parse.quote(temat)}&body={urllib.parse.quote(body)}")
-        except Exception as e: messagebox.showerror("Błąd", str(e))
+        except Exception as e: self.showerror("Błąd", str(e))
 
     def bezpieczny_float(self, val):
         if val is None or val == "": return 0.0
@@ -3892,11 +4003,11 @@ class KawiarniaOSApp:
     def dodaj_pracownika_do_excela(self):
         imie = self.nowy_pracownik_var.get().strip()
         if not imie:
-            return messagebox.showwarning("Wymagane pole", "Podaj imię i nazwisko pracownika!")
+            return self.showwarning("Wymagane pole", "Podaj imię i nazwisko pracownika!")
         funkcja = self.nowy_pracownik_funkcja_var.get()
         plik = self.get_plik_docelowy(); plik = plik if os.path.exists(plik) else self.sciezka(self.szablon_plik)
         if not os.path.exists(plik):
-            return messagebox.showerror("Błąd", f"Nie znaleziono pliku:\n{plik}")
+            return self.showerror("Błąd", f"Nie znaleziono pliku:\n{plik}")
         try:
             wb = openpyxl.load_workbook(plik); ws = wb.active
             wolny_wiersz, maks_nr = None, 0
@@ -3906,12 +4017,12 @@ class KawiarniaOSApp:
                 if wolny_wiersz is None and (not imie_ist or not str(imie_ist).strip()): wolny_wiersz = row
             if wolny_wiersz is None:
                 wb.close()
-                return messagebox.showerror("Brak miejsca", "Lista pracowników w Excelu jest pełna (wiersze 419-450).")
+                return self.showerror("Brak miejsca", "Lista pracowników w Excelu jest pełna (wiersze 419-450).")
             ws[f"D{wolny_wiersz}"] = maks_nr + 1
             ws[f"E{wolny_wiersz}"] = imie
             wb.save(plik); wb.close()
         except Exception as e:
-            return messagebox.showerror("Błąd zapisu", str(e))
+            return self.showerror("Błąd zapisu", str(e))
 
         if funkcja == "Kuchnia":
             lista = [n.strip() for n in self.pracownicy_kuchnia.split(",") if n.strip()]
@@ -3927,18 +4038,18 @@ class KawiarniaOSApp:
         self._zapisz_json_ustawien()
         self.nowy_pracownik_var.set("")
         self.odswiez_liste_pracownikow()
-        messagebox.showinfo("Dodano", f"Dodano pracownika: {imie} ({funkcja})")
+        self.showinfo("Dodano", f"Dodano pracownika: {imie} ({funkcja})")
 
     def usun_pracownika_z_excela(self):
         wpis = self.usun_pracownik_var.get().strip()
         if not wpis or wpis in ("Wybierz/Wpisz...",):
-            return messagebox.showwarning("Wymagane pole", "Wybierz pracownika do usunięcia!")
+            return self.showwarning("Wymagane pole", "Wybierz pracownika do usunięcia!")
         imie = wpis.split(" - ", 1)[1].strip() if " - " in wpis else wpis.strip()
-        if not messagebox.askyesno("Potwierdzenie", f"Czy na pewno usunąć pracownika:\n{imie}?"):
+        if not self.askyesno("Potwierdzenie", f"Czy na pewno usunąć pracownika:\n{imie}?"):
             return
         plik = self.get_plik_docelowy(); plik = plik if os.path.exists(plik) else self.sciezka(self.szablon_plik)
         if not os.path.exists(plik):
-            return messagebox.showerror("Błąd", f"Nie znaleziono pliku:\n{plik}")
+            return self.showerror("Błąd", f"Nie znaleziono pliku:\n{plik}")
         try:
             wb = openpyxl.load_workbook(plik); ws = wb.active
             usunieto = False
@@ -3951,10 +4062,10 @@ class KawiarniaOSApp:
                     break
             if not usunieto:
                 wb.close()
-                return messagebox.showerror("Nie znaleziono", f"Nie znaleziono pracownika '{imie}' w arkuszu Excel.")
+                return self.showerror("Nie znaleziono", f"Nie znaleziono pracownika '{imie}' w arkuszu Excel.")
             wb.save(plik); wb.close()
         except Exception as e:
-            return messagebox.showerror("Błąd zapisu", str(e))
+            return self.showerror("Błąd zapisu", str(e))
         for attr, widget_attr in [("pracownicy_kuchnia", "pracownicy_kuchnia_var"), ("pracownicy_bar", "pracownicy_bar_var")]:
             lista = [n.strip() for n in getattr(self, attr, "").split(",") if n.strip()]
             if imie in lista:
@@ -3966,7 +4077,7 @@ class KawiarniaOSApp:
         if hasattr(self, 'usun_pracownik_cb'):
             self.usun_pracownik_cb['values'] = self.lista_kelnerow
         self.usun_pracownik_var.set("")
-        messagebox.showinfo("Usunięto", f"Usunięto pracownika: {imie}")
+        self.showinfo("Usunięto", f"Usunięto pracownika: {imie}")
 
     def autocomplete_pracownik(self, event, cb, lista=None):
         if event.keysym in ('Up', 'Down', 'Left', 'Right', 'Return', 'Tab', 'Escape'): return
@@ -4070,7 +4181,7 @@ def _globalny_handler_bledow(root, app):
         except Exception:
             pass
         try:
-            messagebox.showerror(
+            self.showerror(
                 "Nieoczekiwany błąd - akcja NIE została wykonana",
                 "Coś poszło nie tak i ostatnia akcja (np. zapis/podział) najpewniej "
                 "NIE została wykonana.\n\n"
