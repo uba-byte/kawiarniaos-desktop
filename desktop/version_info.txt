@@ -20,11 +20,11 @@ VSVersionInfo(
       [
       StringTable(
         u'040904B0',
-        [StringStruct(u'CompanyName', u'KawiarniaOS / Freyonator'),
+        [StringStruct(u'CompanyName', u'KawiarniaOS / KOS Desktop'),
         StringStruct(u'FileDescription', u'KawiarniaOS - zarzadzanie kawiarnia (rozliczenia, obecnosci, napiwki)'),
         StringStruct(u'FileVersion', u'1.0.0.0'),
         StringStruct(u'InternalName', u'KawiarniaOS'),
-        StringStruct(u'LegalCopyright', u'KawiarniaOS / Freyonator'),
+        StringStruct(u'LegalCopyright', u'KawiarniaOS / KOS Desktop'),
         StringStruct(u'OriginalFilename', u'KawiarniaOS.exe'),
         StringStruct(u'ProductName', u'KawiarniaOS'),
         StringStruct(u'ProductVersion', u'1.0.0.0')])
