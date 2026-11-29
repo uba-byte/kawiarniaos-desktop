@@ -21,7 +21,7 @@ import threading
 import time
 from datetime import datetime
 
-# --- Dawny, wlasny backend Freyonatora (Supabase) - uzywany TYLKO do
+# --- Dawny, wlasny backend KOS Desktop (dawniej Freyonator) (Supabase) - uzywany TYLKO do
 # sprawdzania nowych wersji programu (patrz _sprawdz_aktualizacje). Program
 # NIE jest juz aktywowany kodem licencyjnym przez ten projekt - patrz
 # "Aktywacja programu przez konto KOS" nizej.

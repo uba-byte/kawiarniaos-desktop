@@ -1,2 +1,2 @@
 # kawiarniaos-desktop
-Instalator Windows dla KawiarniaOS / Freyonatora (automatyczny build przez GitHub Actions)
+Instalator Windows dla KOS Desktop (KawiarniaOS) (automatyczny build przez GitHub Actions)
