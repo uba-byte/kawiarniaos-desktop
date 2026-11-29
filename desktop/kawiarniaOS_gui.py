@@ -21,7 +21,7 @@ import threading
 import time
 from datetime import datetime
 
-# --- Dawny, wlasny backend KOS Desktop (dawniej Freyonator) (Supabase) - uzywany TYLKO do
+# --- Dawny, wlasny backend aplikacji (dawniej Freyonator) (Supabase) - uzywany TYLKO do
 # sprawdzania nowych wersji programu (patrz _sprawdz_aktualizacje). Program
 # NIE jest juz aktywowany kodem licencyjnym przez ten projekt - patrz
 # "Aktywacja programu przez konto KOS" nizej.
@@ -206,7 +206,7 @@ class KawiarniaOSApp:
         self.lista_kelnerow = []
 
         # Kasa: Wydatki i Wplaty (wydatki gotowkowe z NIP + wplaty do banku,
-        # patrz buduj_zakladke_kasa / app/api/freyonator/kasa-operacje)
+        # patrz buduj_zakladke_kasa / app/api/kos-desktop/kasa-operacje)
         self.wiersze_kasa = []
         self._kasa_typy_opis = ["Wydatek gotówkowy (paragon z NIP)", "Wpłata do banku"]
         self._kasa_typ_backend = {
@@ -2007,7 +2007,7 @@ class KawiarniaOSApp:
     # Wydatki gotowkowe (paragony z NIP) i wplaty gotowki do banku - kazdy
     # wpis zyje wylacznie w KOS (freyonator_kasa_operacje, patrz
     # supabase/018_freyonator_kasa_operacje.sql i
-    # app/api/freyonator/kasa-operacje), tak jak "Rozliczenie Dnia" od Fazy 1
+    # app/api/kos-desktop/kasa-operacje), tak jak "Rozliczenie Dnia" od Fazy 1
     # migracji. "Aktualny stan gotowki" NIE jest wpisywany recznie - liczony
     # jest po stronie serwera jako suma gotowki sprawdzonej (Rozliczenia Dnia)
     # minus suma wszystkich operacji kasowych, wiec kazdy dodany/usuniety
@@ -2112,7 +2112,7 @@ class KawiarniaOSApp:
 
     def _kos_wczytaj_kasa(self):
         """Pobiera z KOS aktualny stan gotowki i historie operacji kasowych
-        (freyonator_kasa_operacje, patrz app/api/freyonator/kasa-operacje).
+        (freyonator_kasa_operacje, patrz app/api/kos-desktop/kasa-operacje).
         Wywolywane przy starcie programu, po (ponownym) zalogowaniu do KOS
         i po kazdej dodanej/usunietej operacji - zawsze pokazuje aktualny
         stan. Ciche niepowodzenie (np. brak internetu/logowania) - ta
@@ -2131,7 +2131,7 @@ class KawiarniaOSApp:
             return
 
         status, dane = self._kos_http(
-            "GET", f"{KOS_API_URL}/api/freyonator/kasa-operacje?limit=100",
+            "GET", f"{KOS_API_URL}/api/kos-desktop/kasa-operacje?limit=100",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status != 200 or not isinstance(dane, dict):
@@ -2181,7 +2181,7 @@ class KawiarniaOSApp:
             "p_dodal": self.kos_login,
         }
         status, dane = self._kos_http(
-            "POST", f"{KOS_API_URL}/api/freyonator/kasa-operacje", body=body,
+            "POST", f"{KOS_API_URL}/api/kos-desktop/kasa-operacje", body=body,
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {access_token}"},
         )
         if status != 200:
@@ -2210,7 +2210,7 @@ class KawiarniaOSApp:
                 "Nie udało się połączyć z kontem KOS.\nSprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
             )
         status, dane = self._kos_http(
-            "DELETE", f"{KOS_API_URL}/api/freyonator/kasa-operacje?id={urllib.parse.quote(str(op_id))}",
+            "DELETE", f"{KOS_API_URL}/api/kos-desktop/kasa-operacje?id={urllib.parse.quote(str(op_id))}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status != 200:
@@ -2625,7 +2625,7 @@ class KawiarniaOSApp:
         """Pomocnicze dla pokaz_podsumowanie_miesiaca_kos /
         pokaz_wszystkie_obecnosci_miesiaca: pobiera serwis zapisany w
         Rozliczeniu Dnia (zakladka "Rozliczenie Dnia", zapisywana przez
-        zapisz_dzien - GET /api/freyonator/dzien-rozliczenia) dla calego
+        zapisz_dzien - GET /api/kos-desktop/dzien-rozliczenia) dla calego
         miesiaca i zwraca go jako slownik {(data, pracownik_male_litery):
         serwis}, zeby mozna go bylo dopasowac do wierszy Obecnosci po
         (data, pracownik) - oba endpointy zapisuja "pracownik" jako to samo,
@@ -2636,7 +2636,7 @@ class KawiarniaOSApp:
         nawet gdy Rozliczenie Dnia nie jest (jeszcze) zapisane."""
         try:
             status_r, dane_r = self._kos_http(
-                "GET", f"{KOS_API_URL}/api/freyonator/dzien-rozliczenia?rok={rok}&miesiac={miesiac}",
+                "GET", f"{KOS_API_URL}/api/kos-desktop/dzien-rozliczenia?rok={rok}&miesiac={miesiac}",
                 headers={"Authorization": f"Bearer {access_token}"},
             )
         except Exception:
@@ -2658,7 +2658,7 @@ class KawiarniaOSApp:
         wybranego pracownika w wybranym miesiacu, czytane na zywo z bazy KOS
         (nie z lokalnego Excela - patrz komentarz w wczytaj_dzien_obecnosci)
         - zakres calego miesiaca zwraca endpoint
-        GET /api/freyonator/obecnosci?rok=..&miesiac=.. (bez dzien). Gdy dla
+        GET /api/kos-desktop/obecnosci?rok=..&miesiac=.. (bez dzien). Gdy dla
         danego dnia nikt jeszcze nie zapisal Rozliczenia (wiec serwis nie
         jest znany), pokazuje sie "—" zamiast kwoty - nigdy 0 zl, zeby nie
         sugerowac falszywie, ze serwis tego dnia wyniosl zero."""
@@ -2681,7 +2681,7 @@ class KawiarniaOSApp:
             )
 
         status, dane = self._kos_http(
-            "GET", f"{KOS_API_URL}/api/freyonator/obecnosci?rok={rok}&miesiac={miesiac}",
+            "GET", f"{KOS_API_URL}/api/kos-desktop/obecnosci?rok={rok}&miesiac={miesiac}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status != 200:
@@ -2754,7 +2754,7 @@ class KawiarniaOSApp:
             )
 
         status, dane = self._kos_http(
-            "GET", f"{KOS_API_URL}/api/freyonator/obecnosci?rok={rok}&miesiac={miesiac}",
+            "GET", f"{KOS_API_URL}/api/kos-desktop/obecnosci?rok={rok}&miesiac={miesiac}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status != 200:
@@ -2840,7 +2840,7 @@ class KawiarniaOSApp:
             )
 
         status_o, dane_o = self._kos_http(
-            "GET", f"{KOS_API_URL}/api/freyonator/obecnosci?rok={rok}&miesiac={miesiac}",
+            "GET", f"{KOS_API_URL}/api/kos-desktop/obecnosci?rok={rok}&miesiac={miesiac}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status_o != 200:
@@ -2848,7 +2848,7 @@ class KawiarniaOSApp:
             return self.showerror("Błąd", f"Nie udało się wczytać Obecności z KOS.\n\n{szczegol}")
 
         status_r, dane_r = self._kos_http(
-            "GET", f"{KOS_API_URL}/api/freyonator/dzien-rozliczenia?rok={rok}&miesiac={miesiac}",
+            "GET", f"{KOS_API_URL}/api/kos-desktop/dzien-rozliczenia?rok={rok}&miesiac={miesiac}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status_r != 200:
@@ -2891,7 +2891,7 @@ class KawiarniaOSApp:
             )
 
         status_r, dane_r = self._kos_http(
-            "GET", f"{KOS_API_URL}/api/freyonator/dzien-rozliczenia?rok={rok}&miesiac={miesiac}",
+            "GET", f"{KOS_API_URL}/api/kos-desktop/dzien-rozliczenia?rok={rok}&miesiac={miesiac}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status_r != 200:
@@ -3119,7 +3119,7 @@ class KawiarniaOSApp:
 
     def wczytaj_dzien_obecnosci(self):
         """Wczytuje obecnosci dnia z bazy KOS (nie z lokalnego Excela - patrz
-        app/api/freyonator/obecnosci). Od Fazy 2 migracji zakladka
+        app/api/kos-desktop/obecnosci). Od Fazy 2 migracji zakladka
         "Obecnosci" juz NIE czyta zadnego pliku .xlsx."""
         try:
             dz = int(self.obc_dzien_var.get())
@@ -3136,7 +3136,7 @@ class KawiarniaOSApp:
 
         status, dane = self._kos_http(
             "GET",
-            f"{KOS_API_URL}/api/freyonator/obecnosci?rok={int(self.obc_rok_var.get())}&miesiac={int(self.obc_miesiac_var.get())}&dzien={dz}",
+            f"{KOS_API_URL}/api/kos-desktop/obecnosci?rok={int(self.obc_rok_var.get())}&miesiac={int(self.obc_miesiac_var.get())}&dzien={dz}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status != 200:
@@ -3173,7 +3173,7 @@ class KawiarniaOSApp:
     def usun_dzien_obecnosci(self):
         """Usuwa WSZYSTKIE zapisane obecnosci wybranego dnia z bazy KOS.
         Wysyla POST z pusta lista p_pracownicy - endpoint
-        app/api/freyonator/obecnosci i tak najpierw robi DELETE calego
+        app/api/kos-desktop/obecnosci i tak najpierw robi DELETE calego
         dnia przed ewentualnym insertem (patrz route.ts), wiec pusta lista
         = czyste usuniecie, bez zadnych zmian po stronie API."""
         try:
@@ -3205,7 +3205,7 @@ class KawiarniaOSApp:
         body = {"p_rok": int(self.obc_rok_var.get()), "p_miesiac": msc, "p_dzien": dz, "p_pracownicy": []}
         status, dane = self._kos_http(
             "POST",
-            f"{KOS_API_URL}/api/freyonator/obecnosci",
+            f"{KOS_API_URL}/api/kos-desktop/obecnosci",
             body=body,
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {access_token}"},
         )
@@ -3223,7 +3223,7 @@ class KawiarniaOSApp:
 
     def zapisz_dzien_obecnosci(self):
         """Zapisuje obecnosci dnia bezposrednio do bazy KOS (nie do lokalnego
-        Excela - patrz app/api/freyonator/obecnosci). Od Fazy 2 migracji
+        Excela - patrz app/api/kos-desktop/obecnosci). Od Fazy 2 migracji
         zakladka "Obecnosci" juz NIE tworzy/modyfikuje zadnego pliku .xlsx."""
         access_token = self._kos_access_token_swiezy()
         if not access_token:
@@ -3287,7 +3287,7 @@ class KawiarniaOSApp:
         try:
             status, dane = self._kos_http(
                 "POST",
-                f"{KOS_API_URL}/api/freyonator/obecnosci",
+                f"{KOS_API_URL}/api/kos-desktop/obecnosci",
                 body=body,
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {access_token}"},
             )
@@ -3461,7 +3461,7 @@ class KawiarniaOSApp:
             return []
         status, dane = self._kos_http(
             "GET",
-            f"{KOS_API_URL}/api/freyonator/obecnosci?rok={r}&miesiac={m}&dzien={d}",
+            f"{KOS_API_URL}/api/kos-desktop/obecnosci?rok={r}&miesiac={m}&dzien={d}",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if status != 200 or not isinstance(dane, dict):
@@ -3673,7 +3673,7 @@ class KawiarniaOSApp:
                 "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
             )
         url = (
-            f"{KOS_API_URL}/api/freyonator/dzien-rozliczenia"
+            f"{KOS_API_URL}/api/kos-desktop/dzien-rozliczenia"
             f"?rok={int(self.rok_var.get())}&miesiac={int(self.miesiac_var.get())}&dzien={dz}"
         )
         status, dane = self._kos_http("GET", url, headers={"Authorization": f"Bearer {access_token}"})
@@ -3734,7 +3734,7 @@ class KawiarniaOSApp:
 
     def zapisz_excel(self):
         """Zapisuje rozliczenie dnia bezposrednio do bazy KOS (nie do lokalnego
-        Excela - patrz app/api/freyonator/dzien-rozliczenia). Od Fazy 1
+        Excela - patrz app/api/kos-desktop/dzien-rozliczenia). Od Fazy 1
         migracji zakladka "Rozliczenie Dnia" juz NIE tworzy/modyfikuje zadnego
         pliku .xlsx - dane dnia zyja wylacznie w KOS, zeby nie dalo sie ich
         skopiowac z dysku. Obecnosci i Podsumowanie Miesiac na razie zostaja
@@ -3811,7 +3811,7 @@ class KawiarniaOSApp:
         try:
             status, dane = self._kos_http(
                 "POST",
-                f"{KOS_API_URL}/api/freyonator/dzien-rozliczenia",
+                f"{KOS_API_URL}/api/kos-desktop/dzien-rozliczenia",
                 body=body,
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {access_token}"},
             )
@@ -3907,7 +3907,7 @@ class KawiarniaOSApp:
     def odswiez_liste_pracownikow(self):
         """Buduje self.lista_kelnerow - domyslnie z KOS (tabela
         shift_employees, ta sama lista co w zakladce "Grafik pracy" na
-        stronie - patrz app/api/freyonator/pracownicy), zeby nie trzeba bylo
+        stronie - patrz app/api/kos-desktop/pracownicy), zeby nie trzeba bylo
         prowadzic drugiej, osobnej listy pracownikow. Jesli KOS jest
         niedostepny (brak internetu/tokenu/konta), wraca do starego odczytu
         z lokalnego pliku Excel, zeby ta zakladka nigdy nie zostala bez listy
@@ -3936,7 +3936,7 @@ class KawiarniaOSApp:
             access_token = self._kos_access_token_swiezy()
             if access_token:
                 status, dane = self._kos_http(
-                    "GET", f"{KOS_API_URL}/api/freyonator/pracownicy",
+                    "GET", f"{KOS_API_URL}/api/kos-desktop/pracownicy",
                     headers={"Authorization": f"Bearer {access_token}"},
                 )
                 if status == 200 and isinstance(dane, dict):
