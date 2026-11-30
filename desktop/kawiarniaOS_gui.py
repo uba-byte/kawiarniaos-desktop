@@ -2599,6 +2599,7 @@ class KawiarniaOSApp:
                 w.destroy()
 
     def wyczysc_obecnosci(self):
+        self._obc_wczytany_dzien = None
         while self.wiersze_obecnosci: self.usun_wiersz_obecnosci()
         self.dodaj_wiersz_obecnosci(); self.dodaj_wiersz_obecnosci()
 
@@ -3159,6 +3160,8 @@ class KawiarniaOSApp:
             )
         if not pracownicy:
             self.dodaj_wiersz_obecnosci(); self.dodaj_wiersz_obecnosci()
+        # Zapamietaj, KTORY dzien jest w formularzu - patrz zapisz_dzien_obecnosci.
+        self._obc_wczytany_dzien = (int(self.obc_rok_var.get()), int(self.obc_miesiac_var.get()), dz)
         self._toast("Wczytano obecności dnia" if pracownicy else "Brak zapisanych obecności dla tego dnia", typ="sukces")
 
     def wykonaj_akcje_obecnosci(self):
@@ -3238,6 +3241,42 @@ class KawiarniaOSApp:
         except ValueError:
             return self.showerror("Błąd", "Nieprawidłowy dzień.")
 
+        # Zapis kasuje CALY dzien w KOS i wstawia go od nowa (patrz
+        # app/api/kos-desktop/obecnosci). Jesli ktos wczytal np. 2.11, potem
+        # zmienil pole "Dzien" na 23 i kliknal Zapisz, to 23.11 zostawal po
+        # cichu nadpisany kopia 2.11 (tak stracilismy prawdziwe 23.11 w
+        # listopadzie 2026). Pytamy przed takim zapisem.
+        try:
+            cel = (int(self.obc_rok_var.get()), int(self.obc_miesiac_var.get()), dz)
+        except ValueError:
+            return self.showerror("Błąd", "Nieprawidłowy rok lub miesiąc.")
+        wczytany = getattr(self, "_obc_wczytany_dzien", None)
+        if wczytany is not None and wczytany != cel:
+            if not self.askyesno(
+                "Inny dzień niż wczytany",
+                f"W formularzu są obecności wczytane z dnia {wczytany[2]:02d}.{wczytany[1]:02d}.{wczytany[0]}, "
+                f"a zapisujesz je pod {cel[2]:02d}.{cel[1]:02d}.{cel[0]}.\n\n"
+                f"To ZASTĄPI wszystkie zapisane obecności z {cel[2]:02d}.{cel[1]:02d}.{cel[0]}.\n\n"
+                "Na pewno zapisać? (Jeśli chcesz edytować inny dzień, kliknij Nie, a potem „Wczytaj dzień”.)",
+            ):
+                return
+        elif wczytany is None:
+            # Formularz nie byl wczytany z KOS - sprawdz, czy ten dzien nie ma juz
+            # zapisanych obecnosci, ktore zapis by skasowal.
+            st_chk, dane_chk = self._kos_http(
+                "GET",
+                f"{KOS_API_URL}/api/kos-desktop/obecnosci?rok={cel[0]}&miesiac={cel[1]}&dzien={cel[2]}",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            istniejace = (dane_chk.get("pracownicy") or []) if (st_chk == 200 and isinstance(dane_chk, dict)) else []
+            if istniejace and not self.askyesno(
+                "Dzień ma już obecności",
+                f"Dla {cel[2]:02d}.{cel[1]:02d}.{cel[0]} jest już zapisanych {len(istniejace)} osób.\n\n"
+                "Zapis ZASTĄPI je tym, co jest teraz w formularzu. Na pewno zapisać?\n"
+                "(Żeby dopisać kogoś do istniejących, kliknij Nie, potem „Wczytaj dzień”.)",
+            ):
+                return
+
         pracownicy = []
         for cb, sekcja_cb, od_e, do_e, lbl_g in self.wiersze_obecnosci:
             nazwa = cb.get().strip()
@@ -3304,6 +3343,7 @@ class KawiarniaOSApp:
                 tresc += f"\n\n{szczegol}"
             return self.showerror("Błąd zapisu", tresc)
 
+        self._obc_wczytany_dzien = cel
         self._toast("Zapisano obecności dnia ✓", typ="sukces")
 
     def pokaz_podsumowanie_miesiaca_obecnosci(self):
