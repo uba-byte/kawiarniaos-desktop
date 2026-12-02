@@ -2589,7 +2589,7 @@ class KawiarniaOSApp:
 
         self.pill(frame_top, text=self.txt_wczytaj_obc_btn, command=self.wczytaj_dzien_obecnosci, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", cursor="hand2", font=(self.czcionka_nazwa, 10, "bold")).grid(row=0, column=6, padx=6, ipady=4)
         self.pill(frame_top, text=self.txt_wyczysc_obc_btn, command=self.wyczysc_obecnosci, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", cursor="hand2").grid(row=0, column=7, padx=6, ipady=4)
-        self.pill(frame_top, text="Odśwież wygląd", command=self.odswiez_wyglad_obecnosci, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", cursor="hand2").grid(row=0, column=8, padx=6, ipady=4)
+        # przycisk "Odśwież wygląd" usuniety (2026-12-02) - niepotrzebny
 
         # Jakub: "niech bedzie opcja z listy rozwijanej czy edycja czy
         # usuniecie" - poprzednio jedynym sposobem na poprawienie bledu
