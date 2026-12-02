@@ -1197,7 +1197,7 @@ class KawiarniaOSApp:
         wybrana = self.notebook.index("current")
         # Jedyna zakladka za haslem to Ustawienia (ostatnia w notebooku) -
         # pozostale sa teraz otwarte, dane finansowe i tak zyja w KOS.
-        idx_ustawien = self.notebook.index("end") - 1
+        idx_ustawien = -1  # Ustawienia przeniesione na strone KOS - zadna zakladka nie jest za haslem
         if wybrana == idx_ustawien and self.haslo_dostepu and not getattr(self, 'odblokowane', False):
             podane = self.askstring("Blokada dostępu", "Podaj hasło administratora:", show='*')
             if podane == self.haslo_dostepu: self.odblokowane = True 
@@ -1228,6 +1228,15 @@ class KawiarniaOSApp:
         )
 
     def _on_mousewheel(self, event):
+        # Pole tekstowe z wlasnym suwakiem (np. podsumowanie miesiaca) albo
+        # rozwinieta lista - przewija sie samo, strona pod nim stoi w miejscu
+        # (wczesniej przewijaly sie oba naraz).
+        try:
+            klasa = event.widget.winfo_class()
+        except Exception:
+            klasa = ""
+        if klasa in ("Text", "Listbox"):
+            return
         try:
             aktywna = self.notebook.index("current")
         except Exception:
@@ -1235,6 +1244,14 @@ class KawiarniaOSApp:
         mapa_canvas = {0: getattr(self, "canvas_obc", None), 1: getattr(self, "canvas", None), 2: getattr(self, "canvas_kasa", None), 3: getattr(self, "canvas_ust", None)}
         docelowy = mapa_canvas.get(aktywna)
         if docelowy is None: return
+        # Gdy cala tresc miesci sie w oknie, nie ma czego przewijac - bez tego
+        # Tk potrafil przesunac krotka zakladke (np. Paragony) w gore/dol
+        # i tresc "podskakiwala".
+        try:
+            if docelowy.yview() == (0.0, 1.0):
+                return
+        except Exception:
+            pass
         if event.num == 4: docelowy.yview_scroll(-1, "units")
         elif event.num == 5: docelowy.yview_scroll(1, "units")
         else:
@@ -1483,6 +1500,12 @@ class KawiarniaOSApp:
         except Exception:
             pass
 
+    def _wyloguj_z_naglowka(self):
+        przed = self.kos_refresh_token
+        self.wyloguj_kos()
+        if przed and not self.kos_refresh_token:
+            self.root.destroy()
+
     def _wycentruj_kolumne(self, canvas, id_okna, ramka, max_szer=1240):
         """Tresc zakladki jako wycentrowana kolumna o maks. szerokosci zamiast
         przyklejonej do lewej krawedzi (z pustym pasem po prawej na duzych
@@ -1536,6 +1559,14 @@ class KawiarniaOSApp:
             if self.kos_plan:
                 tk.Label(plakietka, text=f"  {self.kos_plan.upper()}", font=(self.czcionka_nazwa, 8, "bold"),
                          bg=self.karta_bg, fg="#7DD3FC").pack(side="left", padx=(0, 12), pady=6)
+
+            # Ustawienia sa tylko na stronie KOS - tu skrot do nich i wylogowanie.
+            self.pill(naglowek, text="Wyloguj", command=self._wyloguj_z_naglowka,
+                      bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg,
+                      font=(self.czcionka_nazwa, 9, "bold")).pack(side="right", padx=(0, 4), pady=16)
+            self.pill(naglowek, text="Ustawienia na stronie ↗", command=lambda: webbrowser.open(f"{KOS_API_URL}/app"),
+                      bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg,
+                      font=(self.czcionka_nazwa, 9, "bold")).pack(side="right", padx=(0, 8), pady=16)
 
         # Cienka linia akcentu pod naglowkiem - oddziela pasek marki od tresci.
         tk.Frame(self.root, bg=self._zabarw("#0A0F1D", self.kolor_akcent, 0.55), height=2).pack(fill="x", side="top")
@@ -1642,6 +1673,15 @@ class KawiarniaOSApp:
         self.root.option_add("*Entry.disabledBackground", self.karta_bg)
         self.root.option_add("*Entry.disabledForeground", "#55607A")
         
+        # Blokada scrolla na KAZDYM comboboxie (na poziomie klasy) - takze na
+        # tych, ktore ktos doda w przyszlosci bez _blokuj_scroll_na_combo:
+        # kolko myszy nad lista przewija strone, nigdy nie zmienia pracownika.
+        def _scroll_nad_lista(event):
+            self._on_mousewheel(event)
+            return "break"
+        for _zd in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.root.bind_class("TCombobox", _zd, _scroll_nad_lista)
+
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=True, padx=20, pady=16)
         self.notebook.bind("<<NotebookTabChanged>>", self.sprawdz_dostep)
@@ -1706,7 +1746,9 @@ class KawiarniaOSApp:
 
         # ---- 4) Ustawienia ----
         self.tab_ustawienia_outer = tk.Frame(self.notebook, bg=self.kolor_tla)
-        self.notebook.add(self.tab_ustawienia_outer, text="4. Ustawienia")
+        # Ustawienia sa tylko na stronie KOS (decyzja 2026-12-02) - ramka
+        # nadal sie buduje (trzyma wartosci uzywane przy zapisie ustawien),
+        # ale NIE jest dodawana jako zakladka. Wylogowanie jest w naglowku.
 
         self.canvas_ust = tk.Canvas(self.tab_ustawienia_outer, bg=self.kolor_tla, highlightthickness=0)
         self.scrollbar_ust = ttk.Scrollbar(self.tab_ustawienia_outer, orient="vertical", command=self.canvas_ust.yview)
@@ -1993,7 +2035,7 @@ class KawiarniaOSApp:
         # KOS) - celowo za raportem fiskalnym i terminalami, przed Fakturami,
         # zgodnie z proshba Jakuba.
         self.paragony_var = tk.StringVar(value="0")
-        tk.Label(frame_bot, text="Liczba paragonów:", font=(self.czcionka_nazwa, 10, "bold"), bg=self.karta_bg, fg=self.kolor_czcionki).grid(row=0, column=6, padx=(10, 6), pady=(6, 10), sticky="e")
+        tk.Label(frame_bot, text="Liczba paragonów *:", font=(self.czcionka_nazwa, 10, "bold"), bg=self.karta_bg, fg=self.kolor_czcionki).grid(row=0, column=6, padx=(10, 6), pady=(6, 10), sticky="e")
         epar = tk.Entry(frame_bot, textvariable=self.paragony_var, width=12, bg=self.pole_info_bg, fg=self.pole_info_fg, insertbackground=self.pole_info_fg, highlightbackground=self.karta_border, highlightcolor=self.kolor_akcent, **_pole_kw); epar.grid(row=0, column=7, padx=(0, 16), pady=(6, 10)); self.przypnij_czyszczenie_zer(epar)
 
         self.faktury_var = tk.StringVar(value="0.0"); self.faktury_var.trace_add("write", self.weryfikuj_dane)
@@ -2200,7 +2242,7 @@ class KawiarniaOSApp:
             self.lbl_kasa_stan.config(text="— zł (zaloguj się do KOS)")
             self._kasa_wyczysc_historie()
             self.lbl_kasa_historia_pusta = tk.Label(
-                self.frame_kasa_historia, text="Zaloguj się do konta KOS w Ustawieniach, aby zobaczyć historię.",
+                self.frame_kasa_historia, text="Uruchom program ponownie i zaloguj się do konta KOS, aby zobaczyć historię.",
                 font=(self.czcionka_nazwa, 10, "italic"), bg=self.karta_bg, fg=self.tekst_muted)
             self.lbl_kasa_historia_pusta.pack(anchor="w", pady=6)
             self.wiersze_kasa.append(self.lbl_kasa_historia_pusta)
@@ -2243,7 +2285,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.\n"
                 "Operacja NIE została zapisana.",
             )
 
@@ -2283,7 +2325,7 @@ class KawiarniaOSApp:
         if not access_token:
             return self.showerror(
                 "Brak połączenia z KOS",
-                "Nie udało się połączyć z kontem KOS.\nSprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Nie udało się połączyć z kontem KOS.\nSprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
         status, dane = self._kos_http(
             "DELETE", f"{KOS_API_URL}/api/kos-desktop/kasa-operacje?id={urllib.parse.quote(str(op_id))}",
@@ -2754,7 +2796,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status, dane = self._kos_http(
@@ -2827,7 +2869,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status, dane = self._kos_http(
@@ -2913,7 +2955,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status_o, dane_o = self._kos_http(
@@ -2964,7 +3006,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status_r, dane_r = self._kos_http(
@@ -3208,7 +3250,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status, dane = self._kos_http(
@@ -3278,7 +3320,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         body = {"p_rok": int(self.obc_rok_var.get()), "p_miesiac": msc, "p_dzien": dz, "p_pracownicy": []}
@@ -3309,7 +3351,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.\n"
                 "Dzień NIE został zapisany.",
             )
         try:
@@ -3786,7 +3828,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
         url = (
             f"{KOS_API_URL}/api/kos-desktop/dzien-rozliczenia"
@@ -3872,7 +3914,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.\n"
                 "Dzień NIE został zapisany.",
             )
 
@@ -3906,6 +3948,12 @@ class KawiarniaOSApp:
             [self.fiskal_var.get(), self.faktury_var.get(), self.raport_karta_mob_var.get(), self.raport_karta_kasa_var.get()],
         )
         paragony = int(round(self.pobierz_float(self.paragony_var.get())))
+        if paragony <= 0:
+            return self.showwarning(
+                "Wymagane pole",
+                "Wpisz liczbę paragonów z raportu kasy fiskalnej (pole „Liczba paragonów” w Weryfikacji z Kasą).\n"
+                "Dzień NIE został zapisany.",
+            )
         weryfikacja = {
             "fiskal": fisk, "faktury": fakt,
             "karta_mob_raport": tmob, "karta_kasa_raport": tkas,
