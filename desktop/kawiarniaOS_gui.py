@@ -1237,6 +1237,10 @@ class KawiarniaOSApp:
             klasa = ""
         if klasa in ("Text", "Listbox"):
             return
+        # Otwarta lista pracownikow (rozwinieta albo z podpowiedziami) -
+        # strona pod nia NIGDY sie nie przewija.
+        if self._lista_otwarta():
+            return
         # Rozwinieta lista comboboxa (pracownicy) to osobne okienko "popdown" -
         # kolko nad nia (takze nad jej suwakiem) przewija TYLKO liste, strona
         # pod spodem stoi w miejscu. To samo dla okien dialogowych.
@@ -2095,7 +2099,7 @@ class KawiarniaOSApp:
         tk.Label(fa, text=self.txt_kto_rozlicza, bg=self.kolor_tla, fg=self.kolor_czcionki, font=(self.czcionka_nazwa, 10, "bold")).grid(row=0, column=0, sticky="ne", pady=5)
         self.osoba_var = tk.StringVar()
         self.osoba_cb = ttk.Combobox(fa, textvariable=self.osoba_var, values=self.lista_kelnerow, width=20); self.osoba_cb.grid(row=0, column=1, sticky="nw", pady=5)
-        self.osoba_cb.bind('<KeyRelease>', lambda e, cb=self.osoba_cb: self.autocomplete_pracownik(e, cb))
+        self._podepnij_liste_pracownikow(self.osoba_cb)
         self._blokuj_scroll_na_combo(self.osoba_cb)
         
         tk.Label(fa, text=self.txt_komentarz, bg=self.kolor_tla, fg=self.kolor_czcionki, justify="right").grid(row=0, column=2, sticky="ne", pady=5, padx=20)
@@ -2633,6 +2637,7 @@ class KawiarniaOSApp:
         self.pods_pracownik_cb = ttk.Combobox(wiersz_pods, textvariable=self.pods_pracownik_var, values=getattr(self, "lista_kelnerow_raport", []), width=22)
         self.pods_pracownik_cb.grid(row=0, column=1, padx=(0, 16), ipady=2)
         self._blokuj_scroll_na_combo(self.pods_pracownik_cb)
+        self._podepnij_liste_pracownikow(self.pods_pracownik_cb)
 
         tk.Label(wiersz_pods, text="Rok:", font=etyk_font, bg=self.karta_bg, fg=self.tekst_muted).grid(row=0, column=2, padx=(0, 6))
         self.pods_rok_var = tk.StringVar(value=now.strftime("%Y"))
@@ -2674,7 +2679,7 @@ class KawiarniaOSApp:
         if domyslny_pracownik: cb.set(domyslny_pracownik)
         cb.grid(row=idx, column=0, padx=8, pady=6, sticky="w")
         self._blokuj_scroll_na_combo(cb)
-        cb.bind('<KeyRelease>', lambda e, c=cb: self.autocomplete_pracownik(e, c))
+        self._podepnij_liste_pracownikow(cb, lambda: self.lista_kelnerow)
 
         # Sekcja (bar/kuchnia/admin) nie jest juz wybierana recznie - wynika
         # automatycznie z przypisania pracownika w KOS (Grafik pracy na
@@ -3565,7 +3570,7 @@ class KawiarniaOSApp:
 
         cb = ttk.Combobox(self.frame_mid, values=self._lista_kelnerow_bez_kuchni(), width=14); cb.grid(row=wid, column=0, padx=4, pady=4)
         if domyslny_pracownik: cb.set(domyslny_pracownik)
-        cb.bind('<KeyRelease>', lambda e, c=cb: self.autocomplete_pracownik(e, c, self._lista_kelnerow_bez_kuchni()))
+        self._podepnij_liste_pracownikow(cb, self._lista_kelnerow_bez_kuchni)
         self._blokuj_scroll_na_combo(cb)
         
         vip = tk.Entry(self.frame_mid, width=8, bg=self.pole_ostrzezenie_bg, fg=self.pole_ostrzezenie_fg, insertbackground=self.pole_ostrzezenie_fg, **_wej_kw); vip.insert(0, "0.0"); vip.grid(row=wid, column=1, padx=4, pady=4)
@@ -4253,6 +4258,162 @@ class KawiarniaOSApp:
             self.usun_pracownik_cb['values'] = self.lista_kelnerow
         self.usun_pracownik_var.set("")
         self.showinfo("Usunięto", f"Usunięto pracownika: {imie}")
+
+    # ------------------------------------------------------------------
+    # Lista pracownikow: wszyscy widoczni od razu (bez przewijania listy)
+    # + podpowiedzi po wpisaniu pierwszych liter imienia/nazwiska.
+    # ------------------------------------------------------------------
+    def _lista_otwarta(self):
+        """True, gdy rozwinieta jest lista comboboxa albo okienko podpowiedzi."""
+        pp = getattr(self, "_podpowiedzi_okno", None)
+        try:
+            if pp is not None and pp.winfo_exists() and pp.winfo_ismapped():
+                return True
+        except Exception:
+            pass
+        try:
+            g = self.root.grab_current()
+            if g is not None and str(g.winfo_toplevel()) != str(self.root):
+                return True
+        except Exception:
+            # grab na oknie popdown comboboxa (nie jest widgetem Pythona)
+            try:
+                if self.root.tk.call("grab", "current"):
+                    return True
+            except Exception:
+                pass
+        return False
+
+    @staticmethod
+    def _pasuje_do_poczatku(nazwa, wpis):
+        """Czy ktores slowo nazwy (imie, nazwisko, numer) zaczyna sie od wpisu."""
+        wpis = wpis.strip().lower()
+        if not wpis:
+            return True
+        n = str(nazwa).lower()
+        if n.startswith(wpis):
+            return True
+        return any(sl.startswith(wpis) for sl in n.replace("-", " ").replace(".", " ").split())
+
+    def _podepnij_liste_pracownikow(self, cb, zrodlo=None):
+        """zrodlo: funkcja zwracajaca pelna liste osob (domyslnie wartosci cb)."""
+        def _pelna():
+            if zrodlo is not None:
+                try:
+                    return list(zrodlo() or [])
+                except Exception:
+                    return []
+            try:
+                return list(cb.tk.splitlist(cb.cget("values")))
+            except Exception:
+                return []
+
+        def _przed_rozwinieciem():
+            self._schowaj_podpowiedzi()
+            lista = _pelna()
+            cb.configure(values=lista, height=max(1, len(lista)))
+        cb.configure(postcommand=_przed_rozwinieciem)
+
+        def _wybierz(wartosc):
+            cb.set(wartosc)
+            cb.icursor("end")
+            self._schowaj_podpowiedzi()
+            cb.event_generate("<<ComboboxSelected>>")
+
+        def _klawisz(event):
+            pp = getattr(self, "_podpowiedzi_lb", None)
+            otwarte = self._lista_otwarta() and getattr(self, "_podpowiedzi_cb", None) is cb
+            if event.keysym in ("Down", "Up") and otwarte and pp is not None:
+                n = pp.size()
+                if n:
+                    cur = pp.curselection()
+                    i = cur[0] if cur else -1
+                    i = (i + (1 if event.keysym == "Down" else -1)) % n
+                    pp.selection_clear(0, "end"); pp.selection_set(i); pp.see(i)
+                return "break"
+            if event.keysym in ("Return", "KP_Enter", "Tab") and otwarte and pp is not None:
+                cur = pp.curselection()
+                if cur:
+                    _wybierz(pp.get(cur[0]))
+                    return "break" if event.keysym != "Tab" else None
+                self._schowaj_podpowiedzi()
+                return None
+            if event.keysym == "Escape":
+                self._schowaj_podpowiedzi()
+                return "break"
+            return None
+
+        def _po_wpisaniu(event):
+            if event.keysym in ("Up", "Down", "Left", "Right", "Return", "KP_Enter", "Tab", "Escape",
+                                "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R"):
+                return
+            wpis = cb.get()
+            if not wpis.strip():
+                self._schowaj_podpowiedzi()
+                return
+            trafienia = [o for o in _pelna() if self._pasuje_do_poczatku(o, wpis)]
+            # najpierw osoby, ktorych IMIE zaczyna sie od wpisu, potem nazwisko
+            _w = wpis.strip().lower()
+            trafienia.sort(key=lambda o: not str(o).lower().startswith(_w))
+            if not trafienia or (len(trafienia) == 1 and trafienia[0] == wpis):
+                self._schowaj_podpowiedzi()
+                return
+            self._pokaz_podpowiedzi(cb, trafienia, _wybierz)
+
+        cb.bind("<KeyPress>", _klawisz, add="+")
+        cb.bind("<KeyRelease>", _po_wpisaniu, add="+")
+        cb.bind("<FocusOut>", lambda e: self.root.after(200, self._schowaj_podpowiedzi), add="+")
+
+    def _pokaz_podpowiedzi(self, cb, trafienia, wybierz):
+        okno = getattr(self, "_podpowiedzi_okno", None)
+        if okno is None or not okno.winfo_exists():
+            okno = tk.Toplevel(self.root)
+            okno.withdraw()
+            okno.overrideredirect(True)
+            try:
+                okno.attributes("-topmost", True)
+            except Exception:
+                pass
+            okno.configure(bg=self.kolor_akcent)
+            lb = tk.Listbox(okno, takefocus=0, activestyle="none", exportselection=False,
+                            font=(self.czcionka_nazwa, 11), bg=self.karta_bg, fg=self.kolor_czcionki,
+                            selectbackground=self.kolor_akcent, selectforeground="#FFFFFF",
+                            relief="flat", borderwidth=0, highlightthickness=0)
+            lb.pack(fill="both", expand=True, padx=1, pady=1)
+            self._podpowiedzi_okno, self._podpowiedzi_lb = okno, lb
+
+            def _klik(event):
+                i = lb.nearest(event.y)
+                if i >= 0 and getattr(self, "_podpowiedzi_wybierz", None):
+                    self._podpowiedzi_wybierz(lb.get(i))
+                return "break"
+            lb.bind("<Button-1>", _klik)
+            lb.bind("<Motion>", lambda e: (lb.selection_clear(0, "end"), lb.selection_set(lb.nearest(e.y))))
+            # kolko nad podpowiedziami nic nie robi (wszyscy i tak sa widoczni)
+            for _zd in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                lb.bind(_zd, lambda e: "break")
+        lb = self._podpowiedzi_lb
+        self._podpowiedzi_cb, self._podpowiedzi_wybierz = cb, wybierz
+        lb.delete(0, "end")
+        for o in trafienia:
+            lb.insert("end", o)
+        lb.configure(height=len(trafienia))
+        lb.selection_set(0)
+        cb.update_idletasks()
+        x, y = cb.winfo_rootx(), cb.winfo_rooty() + cb.winfo_height()
+        szer = max(cb.winfo_width(), 180)
+        wys = lb.winfo_reqheight() + 2
+        okno.geometry(f"{szer}x{wys}+{x}+{y}")
+        okno.deiconify()
+        okno.lift()
+
+    def _schowaj_podpowiedzi(self):
+        okno = getattr(self, "_podpowiedzi_okno", None)
+        try:
+            if okno is not None and okno.winfo_exists():
+                okno.withdraw()
+        except Exception:
+            pass
 
     def autocomplete_pracownik(self, event, cb, lista=None):
         if event.keysym in ('Up', 'Down', 'Left', 'Right', 'Return', 'Tab', 'Escape'): return
