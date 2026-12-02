@@ -40,7 +40,7 @@ APP_WERSJA = "1.0.0"
 # stronie, a NIE dzieki temu kluczowi.
 KOS_SUPABASE_URL = "https://utsbtupupxwrbtdbukot.supabase.co"
 KOS_SUPABASE_ANON_KEY = "sb_publishable_Kqm0H2XrcBQV2hE77yYSjw_gwLv7QtK"
-KOS_API_URL = "https://kos-kawiarniaos.vercel.app"
+KOS_API_URL = "https://kawiarniaos.pl"  # wlasna domena KOS (dawniej kos-kawiarniaos.vercel.app)
 
 # Minimalna dlugosc komentarza/raportu zmianowego (zakladka "Rozliczenie
 # Dnia") - wymagana zarowno przy zapisie dnia do KOS (zapisz_excel), jak i
@@ -841,7 +841,7 @@ class KawiarniaOSApp:
         }
 
     def _wymagaj_aktywacji_kos(self):
-        """Aktywuje program logowaniem na konto KOS (strona kos-kawiarniaos.vercel.app)
+        """Aktywuje program logowaniem na konto KOS (strona kawiarniaos.pl)
         i sprawdzeniem planu firmy TAM - zamiast dawnego kodu licencyjnego. Program
         dziala tylko dla firm na planie Ultra. Zwraca True, gdy program moze dzialac
         dalej. Przy braku internetu (nie: przy odrzuceniu przez serwer) daje 7 dni
@@ -1237,6 +1237,14 @@ class KawiarniaOSApp:
             klasa = ""
         if klasa in ("Text", "Listbox"):
             return
+        # Rozwinieta lista comboboxa (pracownicy) to osobne okienko "popdown" -
+        # kolko nad nia (takze nad jej suwakiem) przewija TYLKO liste, strona
+        # pod spodem stoi w miejscu. To samo dla okien dialogowych.
+        try:
+            if str(event.widget.winfo_toplevel()) != str(self.root):
+                return
+        except Exception:
+            pass
         try:
             aktywna = self.notebook.index("current")
         except Exception:
@@ -1525,7 +1533,7 @@ class KawiarniaOSApp:
 
     def _buduj_naglowek_marki(self):
         """Pasek na gorze okna z logo KOS i nazwa programu - nowoczesny, granatowy
-        styl spojny ze strona kos-kawiarniaos.vercel.app."""
+        styl spojny ze strona kawiarniaos.pl."""
         naglowek = tk.Frame(self.root, bg="#0A0F1D", height=64)
         naglowek.pack(fill="x", side="top")
         naglowek.pack_propagate(False)
@@ -1667,7 +1675,10 @@ class KawiarniaOSApp:
         self.root.option_add("*TCombobox*Listbox.foreground", self.kolor_czcionki)
         self.root.option_add("*TCombobox*Listbox.selectBackground", self.kolor_akcent)
         self.root.option_add("*TCombobox*Listbox.selectForeground", "#FFFFFF")
-        self.root.option_add("*TCombobox*Listbox.font", (self.czcionka_nazwa, 10))
+        self.root.option_add("*TCombobox*Listbox.font", (self.czcionka_nazwa, 11))
+        # Dluzsza rozwijana lista (domyslnie 10 pozycji) - caly zespol widac
+        # od razu, bez przewijania w liscie.
+        self.root.option_add("*TCombobox.height", 20)
         # Zablokowane pola (np. wiersz Kuchnia/Bar) - wygaszone na ciemno
         # zamiast jasnoszarych prostokatow.
         self.root.option_add("*Entry.disabledBackground", self.karta_bg)
@@ -1864,7 +1875,7 @@ class KawiarniaOSApp:
         # ---- Konto KOS (aktywacja programu) ----
         k1k = karta(
             "Konto KOS",
-            opis="Program jest aktywowany logowaniem na konto KOS (kos-kawiarniaos.vercel.app) - wymaga planu Ultra. Bez kodu licencyjnego.",
+            opis="Program jest aktywowany logowaniem na konto KOS (kawiarniaos.pl) - wymaga planu Ultra. Bez kodu licencyjnego.",
         )
         status_kos = (
             f"Zalogowano jako: {self.kos_login}  •  firma: {self.kos_company_nazwa or '—'}  •  plan: {self.kos_plan or '—'}"
@@ -2011,8 +2022,8 @@ class KawiarniaOSApp:
         
         self.pill(frame_top, text=self.txt_wczytaj_btn, command=self.wczytaj_dzien, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", font=(self.czcionka_nazwa, 10, "bold")).grid(row=0, column=6, padx=(24, 8), pady=6)
         self.pill(frame_top, text=self.txt_wyczysc_btn, command=self.wyczysc_formularz, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat").grid(row=0, column=7, padx=8, pady=6)
-        self.pill(frame_top, text="Plik na kolejny miesiąc", command=self.wygeneruj_plik_kolejnego_miesiaca, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", font=(self.czcionka_nazwa, 10, "bold")).grid(row=0, column=8, padx=(8, 0), pady=6)
-        self.pill(frame_top, text="Eksportuj Rozliczenie (m-c)", command=self.eksportuj_rozliczenie_miesiaca_kos, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", font=(self.czcionka_nazwa, 10, "bold")).grid(row=0, column=9, padx=(8, 0), pady=6)
+        # "Plik na kolejny miesiac" i "Eksportuj Rozliczenie (m-c)" usuniete
+        # (2026-12-02): dane miesiaca sa w KOS, eksport tylko ze strony www.
 
         # 2. WERYFIKACJA
         _zw_bot, frame_bot = self.zrob_karte(self.tab_rozliczenie, self.txt_weryfikacja)
@@ -2633,7 +2644,7 @@ class KawiarniaOSApp:
 
         self.pill(wiersz_pods, text="Pokaż", command=self.pokaz_podsumowanie_miesiaca_kos, bg=self.kolor_akcent, fg=self.kolor_akcent_fg, relief="flat", cursor="hand2", font=(self.czcionka_nazwa, 10, "bold")).grid(row=0, column=6, padx=(0, 6), ipady=4)
         self.pill(wiersz_pods, text="Pokaż wszystkich", command=self.pokaz_wszystkie_obecnosci_miesiaca, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", cursor="hand2").grid(row=0, column=7, padx=6, ipady=4)
-        self.pill(wiersz_pods, text="Eksportuj pliki miesiąca", command=self.eksportuj_pliki_miesiaca_kos, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", cursor="hand2").grid(row=0, column=8, padx=6, ipady=4)
+        # "Eksportuj pliki miesiaca" usuniete (2026-12-02) - eksport tylko ze strony www.
 
         # Wlasny suwak (pionowy + poziomy, bo wrap="none") dla tego pola -
         # wczesniej trzeba bylo przewijac cala zakladke (albo nie dalo sie
