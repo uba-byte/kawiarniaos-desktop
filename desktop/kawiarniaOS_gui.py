@@ -1264,21 +1264,32 @@ class KawiarniaOSApp:
                 return
         except Exception:
             pass
-        if event.num == 4: docelowy.yview_scroll(-1, "units")
-        elif event.num == 5: docelowy.yview_scroll(1, "units")
+        # Przewijanie w PIKSELACH, proporcjonalnie do obrotu kolka.
+        # Wczesniej kazde zdarzenie = 2 "jednostki" = ok. 1/5 wysokosci
+        # okna, wiec na Windows (zwlaszcza myszki z plynnym kolkiem
+        # i gladziki, ktore wysylaja wiele malych zdarzen) strona skakala
+        # o pol ekranu naraz. Teraz: 1 zabek kolka (delta 120) = ok. 90 px.
+        try:
+            docelowy.configure(yscrollincrement=1)
+        except Exception:
+            pass
+        if event.num == 4:
+            px = -90
+        elif event.num == 5:
+            px = 90
         else:
-            # Krok NIEZALEZNY od wielkosci event.delta - liczy sie tylko
-            # kierunek (+/-). Rzeczywista skala delty z gladzika Maca jest
-            # nieprzewidywalna (zalezy od wersji Tk/Pythona i bywa zupelnie
-            # inna niz na Windows, gdzie to zawsze wielokrotnosc 120), wiec
-            # jakiekolwiek dzielenie/mnozenie przez stala dawalo albo brak
-            # ruchu, albo szarpane, zbyt duze skoki. Przy przewijaniu dwoma
-            # palcami te zdarzenia i tak przychodza bardzo czesto, wiec stały
-            # krok 2 jednostek daje plynny, przewidywalny scroll.
-            if event.delta > 0:
-                docelowy.yview_scroll(-2, "units")
-            elif event.delta < 0:
-                docelowy.yview_scroll(2, "units")
+            d = getattr(event, "delta", 0) or 0
+            if sys.platform == "darwin":
+                # Mac: male delty (1-10) przy kazdym ruchu dwoma palcami
+                px = max(-80, min(80, -d * 6))
+            else:
+                # Windows: wielokrotnosci 120 (lub ich ulamki przy plynnym kolku)
+                self._kolko_reszta = getattr(self, "_kolko_reszta", 0.0) - d * 0.75
+                px = int(self._kolko_reszta)
+                self._kolko_reszta -= px
+        if px:
+            self._schowaj_podpowiedzi()
+            docelowy.yview_scroll(px, "units")
 
     def _blokuj_scroll_na_combo(self, combo):
         """Podpiete pod kazdy ttk.Combobox z lista pracownikow/typow.
