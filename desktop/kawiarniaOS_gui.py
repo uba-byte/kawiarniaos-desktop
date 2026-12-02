@@ -2619,7 +2619,7 @@ class KawiarniaOSApp:
         self._zw_obc, self.frame_obecnosci = self.zrob_karte(self.tab_obecnosci, self.txt_godziny_naglowek)
         self._zw_obc.pack(fill="both", expand=True, padx=20, pady=10)
 
-        nags = ["Pracownik", "Sekcja", "Od", "Do", "Godziny"]
+        nags = ["Pracownik", "Obszar", "Od", "Do", "Godziny"]
         for i, n in enumerate(nags):
             tk.Label(self.frame_obecnosci, text=n, font=(self.czcionka_nazwa, 9, "bold"), bg=self.karta_bg, fg=self.tekst_muted).grid(row=0, column=i, padx=8, pady=(0, 10), sticky="w")
 
@@ -2692,23 +2692,27 @@ class KawiarniaOSApp:
         self._blokuj_scroll_na_combo(cb)
         self._podepnij_liste_pracownikow(cb, lambda: self.lista_kelnerow)
 
-        # Sekcja (bar/kuchnia/admin) nie jest juz wybierana recznie - wynika
-        # automatycznie z przypisania pracownika w KOS (Grafik pracy na
-        # stronie, patrz self.sekcja_kos_map / odswiez_liste_pracownikow),
-        # z zapasowym spadkiem na lokalna tabelke "Funkcje pracownikow" w
-        # Ustawieniach (jest_kuchnia/jest_bar/jest_admin), gdy kogos nie ma na
-        # liscie z KOS. Pole zostaje jako wyszarzony podglad, bo dalej w
-        # kodzie (zapis do KOS, podzial napiwkow) nadal korzysta z tej
-        # wartosci. "admin" wyklucza dana osobe z podzialu serwisu/napiwkow i
-        # z listy raportow zmianowych (Rozliczenie Dnia).
-        sekcja_cb = ttk.Combobox(self.frame_obecnosci, values=["bar", "kuchnia", "admin"], width=8, state="disabled")
+        # Obszar pracy (bar/kuchnia/admin) podpowiada sie automatycznie z
+        # przypisania pracownika w KOS (Grafik pracy na stronie, patrz
+        # self.sekcja_kos_map / odswiez_liste_pracownikow), z zapasowym
+        # spadkiem na lokalna tabelke "Funkcje pracownikow" w Ustawieniach
+        # (jest_kuchnia/jest_bar/jest_admin). Jakub (2.12.2026): da sie go
+        # zmienic recznie dla danego dnia - np. kelner, ktory danego dnia
+        # robil tylko papiery, dostaje "admin". "admin" wyklucza te godziny
+        # z podzialu serwisu/napiwkow i z listy raportow zmianowych
+        # (Rozliczenie Dnia). Podpowiedz nadpisuje pole tylko przy zmianie
+        # osoby, wiec reczny wybor nie znika po kliknieciu w imie.
+        sekcja_cb = ttk.Combobox(self.frame_obecnosci, values=["bar", "kuchnia", "admin"], width=8, state="readonly")
         sekcja_cb.set(domyslna_sekcja); sekcja_cb.grid(row=idx, column=1, padx=8, pady=6)
+        self._blokuj_scroll_na_combo(sekcja_cb)
+        ostatnia_osoba = {"nazwa": self._rozbij_nr_nazwe(domyslny_pracownik or "")[1].strip().lower()}
 
-        def _auto_sekcja(event=None, c=cb, sc=sekcja_cb):
+        def _auto_sekcja(event=None, c=cb, sc=sekcja_cb, ost=ostatnia_osoba):
             _, nazwa = self._rozbij_nr_nazwe(c.get())
             nazwa = nazwa.strip()
-            if not nazwa:
+            if not nazwa or nazwa.lower() == ost["nazwa"]:
                 return
+            ost["nazwa"] = nazwa.lower()
             nowa = getattr(self, "sekcja_kos_map", {}).get(nazwa.lower())
             if nowa not in ("bar", "kuchnia", "admin"):
                 if self.jest_kuchnia(nazwa):
@@ -2719,7 +2723,7 @@ class KawiarniaOSApp:
                     nowa = "admin"
                 else:
                     return  # nieznana rola - zostaw domyslna/wczytana wartosc
-            sc.config(state="normal"); sc.set(nowa); sc.config(state="disabled")
+            sc.set(nowa)
 
         cb.bind("<<ComboboxSelected>>", _auto_sekcja)
         cb.bind("<FocusOut>", _auto_sekcja)
