@@ -127,6 +127,13 @@ class KawiarniaOSApp:
             "Helvetica",
         )
 
+        # Font o stalej szerokosci (kolumny w podsumowaniu miesiaca).
+        self.czcionka_mono = next(
+            (f for f in ("SF Mono", "Menlo", "JetBrains Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono")
+             if f in _dostepne_fonty),
+            "Courier New",
+        )
+
         # --- Jeden spojny kolor akcentujacy dla glownych akcji (zapisz / dodaj),
         # jeden kolor dla akcji niszczacych (usun) i jeden stonowany styl dla
         # reszty przyciskow pomocniczych - zamiast kilkunastu konkurujacych barw.
@@ -136,6 +143,8 @@ class KawiarniaOSApp:
         self.kolor_niebezpieczny_fg = "#fef2f2"
         self.kolor_wygaszony_bg = self._rozjasnij_kolor(self.karta_bg, 14)
         self.kolor_wygaszony_fg = "#C7D0E6"
+        self.kolor_niebezpieczny_ciemny_bg = self._zabarw(self.karta_bg, "#F87171", 0.28)
+        self.kolor_niebezpieczny_ciemny_fg = "#FECACA"
 
         self.kol_vip = "VIP/STAFF\n/STRATY"
         self.kol_kmob = "Karta Mob."
@@ -1188,7 +1197,7 @@ class KawiarniaOSApp:
         wybrana = self.notebook.index("current")
         # Jedyna zakladka za haslem to Ustawienia (ostatnia w notebooku) -
         # pozostale sa teraz otwarte, dane finansowe i tak zyja w KOS.
-        idx_ustawien = self.notebook.index("end") - 1
+        idx_ustawien = -1  # Ustawienia przeniesione na strone KOS - zadna zakladka nie jest za haslem
         if wybrana == idx_ustawien and self.haslo_dostepu and not getattr(self, 'odblokowane', False):
             podane = self.askstring("Blokada dostępu", "Podaj hasło administratora:", show='*')
             if podane == self.haslo_dostepu: self.odblokowane = True 
@@ -1219,6 +1228,15 @@ class KawiarniaOSApp:
         )
 
     def _on_mousewheel(self, event):
+        # Pole tekstowe z wlasnym suwakiem (np. podsumowanie miesiaca) albo
+        # rozwinieta lista - przewija sie samo, strona pod nim stoi w miejscu
+        # (wczesniej przewijaly sie oba naraz).
+        try:
+            klasa = event.widget.winfo_class()
+        except Exception:
+            klasa = ""
+        if klasa in ("Text", "Listbox"):
+            return
         try:
             aktywna = self.notebook.index("current")
         except Exception:
@@ -1226,6 +1244,14 @@ class KawiarniaOSApp:
         mapa_canvas = {0: getattr(self, "canvas_obc", None), 1: getattr(self, "canvas", None), 2: getattr(self, "canvas_kasa", None), 3: getattr(self, "canvas_ust", None)}
         docelowy = mapa_canvas.get(aktywna)
         if docelowy is None: return
+        # Gdy cala tresc miesci sie w oknie, nie ma czego przewijac - bez tego
+        # Tk potrafil przesunac krotka zakladke (np. Paragony) w gore/dol
+        # i tresc "podskakiwala".
+        try:
+            if docelowy.yview() == (0.0, 1.0):
+                return
+        except Exception:
+            pass
         if event.num == 4: docelowy.yview_scroll(-1, "units")
         elif event.num == 5: docelowy.yview_scroll(1, "units")
         else:
@@ -1474,6 +1500,29 @@ class KawiarniaOSApp:
         except Exception:
             pass
 
+    def _wyloguj_z_naglowka(self):
+        przed = self.kos_refresh_token
+        self.wyloguj_kos()
+        if przed and not self.kos_refresh_token:
+            self.root.destroy()
+
+    def _wycentruj_kolumne(self, canvas, id_okna, ramka, max_szer=1240):
+        """Tresc zakladki jako wycentrowana kolumna o maks. szerokosci zamiast
+        przyklejonej do lewej krawedzi (z pustym pasem po prawej na duzych
+        ekranach). Karty z fill="x" rozciagaja sie do szerokosci kolumny.
+        Kolumna nigdy nie jest wezsza niz naturalna szerokosc tresci, wiec
+        nic sie nie ucina - przy waskim oknie dziala zwykly suwak."""
+        def _dopasuj(event=None):
+            try:
+                cw = canvas.winfo_width()
+                szer = max(min(cw - 8, max_szer), ramka.winfo_reqwidth())
+                canvas.itemconfigure(id_okna, width=szer)
+                canvas.coords(id_okna, max(0, (cw - szer) // 2), 0)
+            except tk.TclError:
+                pass
+        canvas.bind("<Configure>", _dopasuj, add="+")
+        ramka.bind("<Configure>", lambda e: canvas.after_idle(_dopasuj), add="+")
+
     def _buduj_naglowek_marki(self):
         """Pasek na gorze okna z logo KOS i nazwa programu - nowoczesny, granatowy
         styl spojny ze strona kos-kawiarniaos.vercel.app."""
@@ -1496,6 +1545,31 @@ class KawiarniaOSApp:
                  bg="#0A0F1D", fg="#FFFFFF").pack(anchor="w")
         tk.Label(tekst, text="Rozliczenia dnia i grafik pracy", font=(self.czcionka_nazwa, 9),
                  bg="#0A0F1D", fg="#8B96AD").pack(anchor="w")
+
+        # Prawa strona naglowka: do jakiej firmy / planu zalogowany jest program
+        # (wczesniej widoczne tylko gleboko w Ustawieniach).
+        if self.kos_company_nazwa:
+            plakietka = tk.Frame(naglowek, bg=self.karta_bg, highlightthickness=1,
+                                 highlightbackground=self.karta_border)
+            plakietka.pack(side="right", padx=20, pady=16)
+            tk.Label(plakietka, text="●", font=(self.czcionka_nazwa, 10), bg=self.karta_bg,
+                     fg=self.kolor_sukces).pack(side="left", padx=(12, 6), pady=6)
+            tk.Label(plakietka, text=self.kos_company_nazwa, font=(self.czcionka_nazwa, 10, "bold"),
+                     bg=self.karta_bg, fg=self.kolor_czcionki).pack(side="left", pady=6)
+            if self.kos_plan:
+                tk.Label(plakietka, text=f"  {self.kos_plan.upper()}", font=(self.czcionka_nazwa, 8, "bold"),
+                         bg=self.karta_bg, fg="#7DD3FC").pack(side="left", padx=(0, 12), pady=6)
+
+            # Ustawienia sa tylko na stronie KOS - tu skrot do nich i wylogowanie.
+            self.pill(naglowek, text="Wyloguj", command=self._wyloguj_z_naglowka,
+                      bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg,
+                      font=(self.czcionka_nazwa, 9, "bold")).pack(side="right", padx=(0, 4), pady=16)
+            self.pill(naglowek, text="Ustawienia na stronie ↗", command=lambda: webbrowser.open(f"{KOS_API_URL}/app"),
+                      bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg,
+                      font=(self.czcionka_nazwa, 9, "bold")).pack(side="right", padx=(0, 8), pady=16)
+
+        # Cienka linia akcentu pod naglowkiem - oddziela pasek marki od tresci.
+        tk.Frame(self.root, bg=self._zabarw("#0A0F1D", self.kolor_akcent, 0.55), height=2).pack(fill="x", side="top")
 
     def buduj_gui(self):
         # Kolejnosc zakladek = kolejnosc, w jakiej realnie potrzebne sa dane:
@@ -1559,14 +1633,55 @@ class KawiarniaOSApp:
                          foreground=self.tekst_muted, focuscolor=self.kolor_tla, borderwidth=0)
         style.map("TNotebook.Tab",
                   foreground=[("selected", "#0A0F1D"), ("active", "#F5F7FA")])
-        style.configure("Vertical.TScrollbar", background="#3A4A6B", troughcolor=self.kolor_tla, borderwidth=0, arrowsize=14)
-        style.configure("TCombobox", fieldbackground="#FFFFFF", background="#FFFFFF", foreground="#10182B",
-                         padding=6, font=(self.czcionka_nazwa, 10), bordercolor=self.karta_border, relief="flat")
+        # Notebook bez jasnej ramki wokol tresci (w motywie "clam" domyslnie
+        # rysuje sie jasnoszara obwodka - wygladala jak stary formularz).
+        style.configure("TNotebook", bordercolor=self.kolor_tla, lightcolor=self.kolor_tla,
+                         darkcolor=self.kolor_tla, tabmargins=(0, 0, 0, 0))
+        # Waskie, ciemne suwaki bez strzalek - jak w nowoczesnych aplikacjach.
+        for _orient in ("Vertical", "Horizontal"):
+            style.layout(f"{_orient}.TScrollbar", [
+                (f"{_orient}.Scrollbar.trough", {"sticky": "nsew", "children": [
+                    (f"{_orient}.Scrollbar.thumb", {"expand": "1", "sticky": "nsew"}),
+                ]}),
+            ])
+            style.configure(f"{_orient}.TScrollbar", background=self.kolor_wygaszony_bg, troughcolor=self.kolor_tla,
+                             bordercolor=self.kolor_tla, lightcolor=self.kolor_wygaszony_bg,
+                             darkcolor=self.kolor_wygaszony_bg, gripcount=0, borderwidth=0, width=10, arrowsize=0)
+            style.map(f"{_orient}.TScrollbar", background=[("active", "#4A5A7E"), ("pressed", "#4A5A7E")])
+        # Ciemne listy rozwijane spojne z reszta pol (wczesniej jaskrawo biale).
+        style.configure("TCombobox", fieldbackground=self.pole_bg, background=self.pole_bg, foreground=self.pole_fg,
+                         arrowcolor=self.tekst_muted, padding=6, font=(self.czcionka_nazwa, 10),
+                         bordercolor=self.karta_border, lightcolor=self.pole_bg, darkcolor=self.pole_bg,
+                         insertcolor=self.pole_fg, selectbackground=self.pole_bg, selectforeground=self.pole_fg,
+                         relief="flat")
         style.map("TCombobox",
-                  fieldbackground=[("readonly", "#FFFFFF")],
-                  foreground=[("readonly", "#10182B")],
-                  bordercolor=[("focus", self.kolor_akcent)])
+                  fieldbackground=[("readonly", self.pole_bg), ("disabled", self.karta_bg)],
+                  foreground=[("readonly", self.pole_fg), ("disabled", self.tekst_muted)],
+                  background=[("active", self.kolor_wygaszony_bg), ("readonly", self.pole_bg)],
+                  arrowcolor=[("active", self.kolor_czcionki), ("disabled", self.karta_border)],
+                  bordercolor=[("focus", self.kolor_akcent)],
+                  lightcolor=[("focus", self.kolor_akcent)],
+                  darkcolor=[("focus", self.kolor_akcent)])
+        # Rozwinieta lista (popdown) comboboxa w tych samych kolorach.
+        self.root.option_add("*TCombobox*Listbox.background", self.karta_bg)
+        self.root.option_add("*TCombobox*Listbox.foreground", self.kolor_czcionki)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", self.kolor_akcent)
+        self.root.option_add("*TCombobox*Listbox.selectForeground", "#FFFFFF")
+        self.root.option_add("*TCombobox*Listbox.font", (self.czcionka_nazwa, 10))
+        # Zablokowane pola (np. wiersz Kuchnia/Bar) - wygaszone na ciemno
+        # zamiast jasnoszarych prostokatow.
+        self.root.option_add("*Entry.disabledBackground", self.karta_bg)
+        self.root.option_add("*Entry.disabledForeground", "#55607A")
         
+        # Blokada scrolla na KAZDYM comboboxie (na poziomie klasy) - takze na
+        # tych, ktore ktos doda w przyszlosci bez _blokuj_scroll_na_combo:
+        # kolko myszy nad lista przewija strone, nigdy nie zmienia pracownika.
+        def _scroll_nad_lista(event):
+            self._on_mousewheel(event)
+            return "break"
+        for _zd in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.root.bind_class("TCombobox", _zd, _scroll_nad_lista)
+
         self.notebook = ttk.Notebook(self.root)
         self.notebook.pack(fill="both", expand=True, padx=20, pady=16)
         self.notebook.bind("<<NotebookTabChanged>>", self.sprawdz_dostep)
@@ -1581,7 +1696,7 @@ class KawiarniaOSApp:
         self.tab_obecnosci = tk.Frame(self.canvas_obc, bg=self.kolor_tla)
         self.tab_obecnosci.bind("<Configure>", lambda e: self.canvas_obc.configure(scrollregion=self.canvas_obc.bbox("all")))
 
-        self.canvas_obc.create_window((0, 0), window=self.tab_obecnosci, anchor="nw")
+        self._wycentruj_kolumne(self.canvas_obc, self.canvas_obc.create_window((0, 0), window=self.tab_obecnosci, anchor="nw"), self.tab_obecnosci)
         self.canvas_obc.configure(yscrollcommand=self.scrollbar_obc.set)
 
         self.canvas_obc.pack(side="left", fill="both", expand=True)
@@ -1600,6 +1715,7 @@ class KawiarniaOSApp:
         self.tab_rozliczenie.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         
         self.canvas_window = self.canvas.create_window((0, 0), window=self.tab_rozliczenie, anchor="nw")
+        self._wycentruj_kolumne(self.canvas, self.canvas_window, self.tab_rozliczenie)
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
         
         self.canvas.pack(side="left", fill="both", expand=True)
@@ -1622,7 +1738,7 @@ class KawiarniaOSApp:
         self.tab_kasa = tk.Frame(self.canvas_kasa, bg=self.kolor_tla)
         self.tab_kasa.bind("<Configure>", lambda e: self.canvas_kasa.configure(scrollregion=self.canvas_kasa.bbox("all")))
 
-        self.canvas_kasa.create_window((0, 0), window=self.tab_kasa, anchor="nw")
+        self._wycentruj_kolumne(self.canvas_kasa, self.canvas_kasa.create_window((0, 0), window=self.tab_kasa, anchor="nw"), self.tab_kasa)
         self.canvas_kasa.configure(yscrollcommand=self.scrollbar_kasa.set)
 
         self.canvas_kasa.pack(side="left", fill="both", expand=True)
@@ -1630,7 +1746,9 @@ class KawiarniaOSApp:
 
         # ---- 4) Ustawienia ----
         self.tab_ustawienia_outer = tk.Frame(self.notebook, bg=self.kolor_tla)
-        self.notebook.add(self.tab_ustawienia_outer, text="4. Ustawienia")
+        # Ustawienia sa tylko na stronie KOS (decyzja 2026-12-02) - ramka
+        # nadal sie buduje (trzyma wartosci uzywane przy zapisie ustawien),
+        # ale NIE jest dodawana jako zakladka. Wylogowanie jest w naglowku.
 
         self.canvas_ust = tk.Canvas(self.tab_ustawienia_outer, bg=self.kolor_tla, highlightthickness=0)
         self.scrollbar_ust = ttk.Scrollbar(self.tab_ustawienia_outer, orient="vertical", command=self.canvas_ust.yview)
@@ -1638,7 +1756,7 @@ class KawiarniaOSApp:
         self.tab_ustawienia = tk.Frame(self.canvas_ust, bg=self.kolor_tla)
         self.tab_ustawienia.bind("<Configure>", lambda e: self.canvas_ust.configure(scrollregion=self.canvas_ust.bbox("all")))
 
-        self.canvas_ust.create_window((0, 0), window=self.tab_ustawienia, anchor="nw")
+        self._wycentruj_kolumne(self.canvas_ust, self.canvas_ust.create_window((0, 0), window=self.tab_ustawienia, anchor="nw"), self.tab_ustawienia)
         self.canvas_ust.configure(yscrollcommand=self.scrollbar_ust.set)
 
         self.canvas_ust.pack(side="left", fill="both", expand=True)
@@ -1917,7 +2035,7 @@ class KawiarniaOSApp:
         # KOS) - celowo za raportem fiskalnym i terminalami, przed Fakturami,
         # zgodnie z proshba Jakuba.
         self.paragony_var = tk.StringVar(value="0")
-        tk.Label(frame_bot, text="Liczba paragonów:", font=(self.czcionka_nazwa, 10, "bold"), bg=self.karta_bg, fg=self.kolor_czcionki).grid(row=0, column=6, padx=(10, 6), pady=(6, 10), sticky="e")
+        tk.Label(frame_bot, text="Liczba paragonów *:", font=(self.czcionka_nazwa, 10, "bold"), bg=self.karta_bg, fg=self.kolor_czcionki).grid(row=0, column=6, padx=(10, 6), pady=(6, 10), sticky="e")
         epar = tk.Entry(frame_bot, textvariable=self.paragony_var, width=12, bg=self.pole_info_bg, fg=self.pole_info_fg, insertbackground=self.pole_info_fg, highlightbackground=self.karta_border, highlightcolor=self.kolor_akcent, **_pole_kw); epar.grid(row=0, column=7, padx=(0, 16), pady=(6, 10)); self.przypnij_czyszczenie_zer(epar)
 
         self.faktury_var = tk.StringVar(value="0.0"); self.faktury_var.trace_add("write", self.weryfikuj_dane)
@@ -1959,7 +2077,7 @@ class KawiarniaOSApp:
 
         fb = tk.Frame(self.tab_rozliczenie, padx=10, bg=self.kolor_tla); fb.pack(fill="x")
         self.pill(fb, text=self.txt_dodaj_kelnera_btn, command=self.dodaj_wiersz, bg=self.kolor_akcent, fg=self.kolor_akcent_fg, relief="flat", font=(self.czcionka_nazwa, 10, "bold")).pack(side=tk.LEFT, padx=10)
-        self.pill(fb, text=self.txt_usun_wiersz_btn, command=self.usun_wiersz, bg="#fee2e2", fg="#991b1b", relief="flat").pack(side=tk.LEFT, padx=5)
+        self.pill(fb, text=self.txt_usun_wiersz_btn, command=self.usun_wiersz, bg=self.kolor_niebezpieczny_ciemny_bg, fg=self.kolor_niebezpieczny_ciemny_fg, relief="flat").pack(side=tk.LEFT, padx=5)
 
         # 5. ROZLICZA I MAIL
         fa = tk.Frame(self.tab_rozliczenie, bg=self.kolor_tla); fa.pack(fill="x", padx=10, pady=15)
@@ -1971,7 +2089,7 @@ class KawiarniaOSApp:
         
         tk.Label(fa, text=self.txt_komentarz, bg=self.kolor_tla, fg=self.kolor_czcionki, justify="right").grid(row=0, column=2, sticky="ne", pady=5, padx=20)
         kf = tk.Frame(fa, bg=self.kolor_tla, highlightthickness=1, highlightbackground=self.karta_border); kf.grid(row=0, column=3, sticky="we", pady=5)
-        self.komentarz_txt = tk.Text(kf, width=60, height=3, wrap="word", bg=self.pole_bg, fg=self.pole_fg, insertbackground=self.pole_fg, relief="flat", bd=8); self.komentarz_txt.pack(side="left", fill="both", expand=True)
+        self.komentarz_txt = tk.Text(kf, width=60, height=3, wrap="word", bg=self.pole_bg, fg=self.pole_fg, insertbackground=self.pole_fg, relief="flat", bd=8, font=(self.czcionka_nazwa, 10)); self.komentarz_txt.pack(side="left", fill="both", expand=True)
         self.lbl_komentarz_licznik = tk.Label(fa, text=f"0 / {MIN_DLUGOSC_KOMENTARZA} znaków", font=(self.czcionka_nazwa, 8, "italic"), bg=self.kolor_tla, fg="#8B96AD")
         self.lbl_komentarz_licznik.grid(row=1, column=3, sticky="w", pady=(2, 0))
         self.komentarz_txt.bind("<KeyRelease>", self._odswiez_licznik_komentarza)
@@ -1987,14 +2105,14 @@ class KawiarniaOSApp:
         _zw_fg, fg = self.zrob_karte(self.tab_kalkulator_gotowka, self.txt_kalkulator_gotowka_naglowek)
         _zw_fg.pack(fill="x", padx=20, pady=12)
 
-        tk.Label(fg, text="Gotówka do podziału:", bg=self.kolor_tla, fg=self.kolor_czcionki).grid(row=0, column=0, padx=5)
+        tk.Label(fg, text="Gotówka do podziału:", bg=self.karta_bg, fg=self.kolor_czcionki, font=(self.czcionka_nazwa, 10, "bold")).grid(row=0, column=0, padx=5)
         self.gotowka_pula_var = tk.StringVar(value="0.0")
-        egp = tk.Entry(fg, textvariable=self.gotowka_pula_var, width=10, bg="white", fg="black", insertbackground="black"); egp.grid(row=0, column=1, padx=5); self.przypnij_czyszczenie_zer(egp)
+        egp = tk.Entry(fg, textvariable=self.gotowka_pula_var, width=10, bg=self.pole_bg, fg=self.pole_fg, insertbackground=self.pole_fg, relief="flat", highlightthickness=1, highlightbackground=self.karta_border, highlightcolor=self.kolor_akcent, font=(self.czcionka_nazwa, 11)); egp.grid(row=0, column=1, padx=5); self.przypnij_czyszczenie_zer(egp)
         self.pill(fg, text=self.txt_oblicz_gotowka_btn, command=self.oblicz_napiwki_gotowka, bg=self.kolor_wygaszony_bg, fg=self.kolor_wygaszony_fg, relief="flat", font=(self.czcionka_nazwa, 10, "bold")).grid(row=0, column=2, padx=15)
-        tk.Label(fg, text="Kuchnia zawsze 25% płasko, Bar wykluczony (0 zł), reszta 75% wg godzin dla kelnerów — wynik tylko na ekranie", font=(self.czcionka_nazwa, 8, "italic"), bg=self.kolor_tla, fg="#8B96AD").grid(row=0, column=3, padx=10, sticky="w")
+        tk.Label(fg, text="Kuchnia zawsze 25% płasko, Bar wykluczony (0 zł), reszta 75% wg godzin dla kelnerów — wynik tylko na ekranie", font=(self.czcionka_nazwa, 8, "italic"), bg=self.karta_bg, fg="#8B96AD").grid(row=0, column=3, padx=10, sticky="w")
 
         self.txt_wynik_gotowka = tk.Text(fg, width=66, height=3, wrap="word", state="disabled",
-                                          bg=self.kolor_tla, fg=self.tekst_muted, relief="flat", bd=0,
+                                          bg=self.pole_bg, fg=self.tekst_muted, relief="flat", bd=8,
                                           font=(self.czcionka_nazwa, 10))
         self.txt_wynik_gotowka.grid(row=1, column=0, columnspan=4, pady=(10, 2), sticky="w")
         self.txt_wynik_gotowka.config(state="normal")
@@ -2107,7 +2225,7 @@ class KawiarniaOSApp:
                  fg=self.kolor_czcionki, anchor="w", justify="left").pack(side="left", fill="x", expand=True, padx=(0, 10))
         op_id = op.get("id")
         self.pill(w, text="Usuń", command=lambda i=op_id: self._kos_usun_operacje_kasa(i),
-                  bg="#7F1D1D", fg="#FECACA", relief="flat", width=70).pack(side="right")
+                  bg=self.kolor_niebezpieczny_ciemny_bg, fg=self.kolor_niebezpieczny_ciemny_fg, relief="flat", width=70).pack(side="right")
         self.wiersze_kasa.append(w)
 
     def _kos_wczytaj_kasa(self):
@@ -2124,7 +2242,7 @@ class KawiarniaOSApp:
             self.lbl_kasa_stan.config(text="— zł (zaloguj się do KOS)")
             self._kasa_wyczysc_historie()
             self.lbl_kasa_historia_pusta = tk.Label(
-                self.frame_kasa_historia, text="Zaloguj się do konta KOS w Ustawieniach, aby zobaczyć historię.",
+                self.frame_kasa_historia, text="Uruchom program ponownie i zaloguj się do konta KOS, aby zobaczyć historię.",
                 font=(self.czcionka_nazwa, 10, "italic"), bg=self.karta_bg, fg=self.tekst_muted)
             self.lbl_kasa_historia_pusta.pack(anchor="w", pady=6)
             self.wiersze_kasa.append(self.lbl_kasa_historia_pusta)
@@ -2167,7 +2285,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.\n"
                 "Operacja NIE została zapisana.",
             )
 
@@ -2207,7 +2325,7 @@ class KawiarniaOSApp:
         if not access_token:
             return self.showerror(
                 "Brak połączenia z KOS",
-                "Nie udało się połączyć z kontem KOS.\nSprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Nie udało się połączyć z kontem KOS.\nSprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
         status, dane = self._kos_http(
             "DELETE", f"{KOS_API_URL}/api/kos-desktop/kasa-operacje?id={urllib.parse.quote(str(op_id))}",
@@ -2483,7 +2601,7 @@ class KawiarniaOSApp:
 
         fb = tk.Frame(self.tab_obecnosci, bg=self.kolor_tla); fb.pack(fill="x", padx=20, pady=(4, 0))
         self.pill(fb, text=self.txt_dodaj_obc_btn, command=self.dodaj_wiersz_obecnosci, bg=self.kolor_akcent, fg=self.kolor_akcent_fg, relief="flat", cursor="hand2", font=(self.czcionka_nazwa, 10, "bold")).pack(side=tk.LEFT, padx=(0, 8), ipady=4)
-        self.pill(fb, text=self.txt_usun_wiersz_btn, command=self.usun_wiersz_obecnosci, bg="#fee2e2", fg="#991b1b", relief="flat", cursor="hand2").pack(side=tk.LEFT, ipady=4)
+        self.pill(fb, text=self.txt_usun_wiersz_btn, command=self.usun_wiersz_obecnosci, bg=self.kolor_niebezpieczny_ciemny_bg, fg=self.kolor_niebezpieczny_ciemny_fg, relief="flat", cursor="hand2").pack(side=tk.LEFT, ipady=4)
 
         bf = tk.Frame(self.tab_obecnosci, bg=self.kolor_tla); bf.pack(fill="x", padx=20, pady=20)
         self.btn_zapisz_obecnosci = self.pill(bf, text=self.txt_zapisz_obc_btn, command=self.zapisz_dzien_obecnosci, bg=self.kolor_akcent, fg=self.kolor_akcent_fg, relief="flat", cursor="hand2", font=(self.czcionka_nazwa, 13, "bold"), height=2)
@@ -2526,7 +2644,7 @@ class KawiarniaOSApp:
         ramka_pods_txt.grid_rowconfigure(0, weight=1)
         ramka_pods_txt.grid_columnconfigure(0, weight=1)
 
-        self.txt_podsumowanie_godzin = tk.Text(ramka_pods_txt, height=12, bg=self.pole_bg, fg=self.pole_fg, insertbackground=self.pole_fg, relief="flat", highlightthickness=1, highlightbackground=self.karta_border, font=("Courier New", 10), wrap="none")
+        self.txt_podsumowanie_godzin = tk.Text(ramka_pods_txt, height=12, bg=self.pole_bg, fg=self.pole_fg, insertbackground=self.pole_fg, relief="flat", highlightthickness=1, highlightbackground=self.karta_border, font=(self.czcionka_mono, 10), wrap="none", bd=8)
         self.txt_podsumowanie_godzin.grid(row=0, column=0, sticky="nsew")
 
         suwak_pods_y = ttk.Scrollbar(ramka_pods_txt, orient="vertical", command=self.txt_podsumowanie_godzin.yview)
@@ -2678,7 +2796,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status, dane = self._kos_http(
@@ -2751,7 +2869,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status, dane = self._kos_http(
@@ -2837,7 +2955,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status_o, dane_o = self._kos_http(
@@ -2888,7 +3006,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status_r, dane_r = self._kos_http(
@@ -3132,7 +3250,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         status, dane = self._kos_http(
@@ -3202,7 +3320,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
 
         body = {"p_rok": int(self.obc_rok_var.get()), "p_miesiac": msc, "p_dzien": dz, "p_pracownicy": []}
@@ -3233,7 +3351,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.\n"
                 "Dzień NIE został zapisany.",
             )
         try:
@@ -3710,7 +3828,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.",
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.",
             )
         url = (
             f"{KOS_API_URL}/api/kos-desktop/dzien-rozliczenia"
@@ -3796,7 +3914,7 @@ class KawiarniaOSApp:
             return self.showerror(
                 "Brak połączenia z KOS",
                 "Nie udało się połączyć z kontem KOS.\n"
-                "Sprawdź internet albo zaloguj się ponownie w Ustawieniach → Konto KOS.\n"
+                "Sprawdź internet albo uruchom program ponownie i zaloguj się.\n"
                 "Dzień NIE został zapisany.",
             )
 
@@ -3830,6 +3948,12 @@ class KawiarniaOSApp:
             [self.fiskal_var.get(), self.faktury_var.get(), self.raport_karta_mob_var.get(), self.raport_karta_kasa_var.get()],
         )
         paragony = int(round(self.pobierz_float(self.paragony_var.get())))
+        if paragony <= 0:
+            return self.showwarning(
+                "Wymagane pole",
+                "Wpisz liczbę paragonów z raportu kasy fiskalnej (pole „Liczba paragonów” w Weryfikacji z Kasą).\n"
+                "Dzień NIE został zapisany.",
+            )
         weryfikacja = {
             "fiskal": fisk, "faktury": fakt,
             "karta_mob_raport": tmob, "karta_kasa_raport": tkas,
